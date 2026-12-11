@@ -34,6 +34,13 @@ Server restart ho to bhi memory se wahi state wapas load hoti hai.
 price upar jaake entry cross kare tab order (breakout); neeche hai to price neeche aake touch kare tab (pullback).
 SL hit ke baad repeat me bhi yahi logic – price wapas entry par aaye tab next trade.
 
+## Sirf GitHub link se chalana (test ke liye, kuch install nahi)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rishu37-ux/Auto-Crypto-Trading?ref=claude/youthful-brahmagupta-b3bba8)
+
+Button dabao → "Create codespace" → 1–2 minute me dashboard browser me khul jayega (password `change-me`).
+Ye **sirf paper mode testing** ke liye hai: Codespace ~30 minute idle hone par band ho jata hai,
+to 24x7 live trading ke liye VPS hi chahiye (docs/Setup-Guide.pdf, Part B).
+
 ## Chalana
 ```bash
 pip install -r requirements.txt
