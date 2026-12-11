@@ -151,8 +151,8 @@ async function refresh() {
 // ---------- history & stats ----------
 function tile(k, v, s = "", c = "") { return `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`; }
 
-function drawEquity(curve) {
-  const svg = $("equity");
+function drawEquity(curve, id = "equity") {
+  const svg = $(id);
   if (!curve.length) { svg.innerHTML = `<text x="400" y="95" fill="#8a93a3" font-size="14" text-anchor="middle">Abhi koi closed trade nahi</text>`; return; }
   const pts = [{ equity: 0 }, ...curve], W = 800, H = 180, pad = 12;
   const ys = pts.map(p => p.equity), min = Math.min(0, ...ys), max = Math.max(0, ...ys), span = max - min || 1;
@@ -182,6 +182,34 @@ async function loadHistory() {
     <td class="st ${t.outcome}">${t.outcome}</td><td class="num ${cls(t.pnl)}">${fmtPnl(t.pnl)}</td><td>${time(t.entry_time)}</td><td>${time(t.exit_time)}</td></tr>`).join("")
     : `<tr><td colspan="10" class="empty">Abhi koi trade nahi</td></tr>`;
 }
+
+// ---------- backtest ----------
+$("btRun").onclick = async () => {
+  $("btErr").textContent = ""; $("btRun").disabled = true; $("btRun").textContent = "Chal raha hai…";
+  try {
+    const f = $("bt_file").files[0];
+    const body = { symbol: $("bt_symbol").value.trim().toUpperCase(), days: +$("bt_days").value, mode: $("bt_mode").value,
+      rr: +$("bt_rr").value, atr_mult: +$("bt_atr").value, max_trades: +$("bt_max").value, risk: +$("bt_risk").value,
+      fee_pct: +$("bt_fee").value, valid_hours: +$("bt_valid").value, csv: f ? await f.text() : null };
+    const r = await api("/api/backtest", body), s = r.summary;
+    $("btSource").textContent = `Data: ${r.source} · ${r.params.from || "–"} se ${r.params.to || "–"}`;
+    $("btTiles").innerHTML =
+      tile("Total PnL", fmtPnl(s.total_pnl), `risk ${body.risk}/trade`, cls(s.total_pnl)) +
+      tile("Plan success", s.plan_success_rate == null ? "–" : s.plan_success_rate + "%", `${s.plans_triggered} triggered / ${s.days} din`) +
+      tile("Trade win rate", s.trade_win_rate == null ? "–" : s.trade_win_rate + "%", `${s.trades} trades`) +
+      tile("Profit factor", s.profit_factor ?? "–", "jeet ÷ haar") +
+      tile("Max drawdown", fmt(s.max_drawdown.toFixed(2)), "peak se gir", s.max_drawdown > 0 ? "neg" : "");
+    drawEquity(s.equity_curve, "btEquity");
+    const n = s.plans_triggered || 1, pct = v => Math.round(100 * v / n) + "%";
+    $("btDist").innerHTML = Object.entries(s.target_on_trade).map(([k, v]) => `<tr><td>Target trade #${k} par</td><td class="num pos">${v}</td><td class="muted">${pct(v)}</td></tr>`).join("")
+      + `<tr><td>Saare ${body.max_trades} SL</td><td class="num neg">${s.all_stoploss_plans}</td><td class="muted">${pct(s.all_stoploss_plans)}</td></tr>`;
+    $("btPlans").innerHTML = r.plans.slice().reverse().map(p => `<tr><td>${p.day}</td><td class="${p.side === "BUY" ? "pos" : "neg"}">${p.side}</td>
+      <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}</td><td class="num">${fmt(p.target)}</td>
+      <td class="dots">${p.trades.map(t => `<span class="${t.outcome}" title="${t.outcome} ${fmtPnl(t.pnl)}"></span>`).join("") || '<span class="muted" style="background:none;width:auto">no entry</span>'}</td>
+      <td class="num ${cls(p.pnl)}">${p.trades.length ? fmtPnl(p.pnl.toFixed(2)) : "–"}</td></tr>`).join("");
+  } catch (e) { $("btErr").textContent = e.message; }
+  $("btRun").disabled = false; $("btRun").textContent = "▶ Run backtest";
+};
 
 // ---------- settings ----------
 const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",

@@ -12,6 +12,7 @@
   <nav>
     <button data-tab="trade" class="on">Trade</button>
     <button data-tab="history">History &amp; Stats</button>
+    <button data-tab="backtest">Backtest</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span></div>
@@ -120,6 +121,47 @@
       <tbody id="history"></tbody>
     </table></div>
   </div>
+</main>
+
+<!-- ================= BACKTEST ================= -->
+<main class="tab grid2" id="tab-backtest">
+  <section class="stack">
+    <div class="card">
+      <h2>Strategy backtest</h2>
+      <div class="hint">Har din 5:30 IST par daily candle se setup (high breakout / low breakdown), phir aapka
+        3-trade repeat rule, 1-hour candles par. Ek candle me SL aur Target dono = SL maana (conservative).</div>
+      <label>SYMBOL</label><input id="bt_symbol" list="symbolList" value="BTCUSDT">
+      <div class="row2">
+        <div><label>DAYS</label><input id="bt_days" type="number" value="90" min="20" max="365"></div>
+        <div><label>SIDE</label><select id="bt_mode"><option value="auto">Auto (trend)</option><option>BUY</option><option>SELL</option></select></div>
+      </div>
+      <div class="row3">
+        <div><label>R:R</label><input id="bt_rr" type="number" step="0.5" value="2"></div>
+        <div><label>SL ATR x</label><input id="bt_atr" type="number" step="0.1" value="1"></div>
+        <div><label>MAX TRADES</label><select id="bt_max"><option>3</option><option>2</option><option>1</option></select></div>
+      </div>
+      <div class="row3">
+        <div><label>RISK / TRADE</label><input id="bt_risk" type="number" step="any" value="10"></div>
+        <div><label>FEE % / SIDE</label><input id="bt_fee" type="number" step="0.01" value="0.05"></div>
+        <div><label>VALID (h)</label><input id="bt_valid" type="number" value="24"></div>
+      </div>
+      <details><summary>Apna data (CSV) use karo</summary>
+        <div class="hint">1-hour candles: <code>time,open,high,low,close</code> (time = epoch ya ISO). Khaali = broker se.</div>
+        <input type="file" id="bt_file" accept=".csv,text/csv" style="margin-top:8px">
+      </details>
+      <button class="btn primary" id="btRun">▶ Run backtest</button>
+      <div class="err" id="btErr"></div>
+    </div>
+  </section>
+  <section class="stack">
+    <div class="hint" id="btSource"></div>
+    <div class="tiles" id="btTiles"></div>
+    <div class="card"><h2>Equity curve</h2><svg class="chart" id="btEquity" viewBox="0 0 800 180" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>3-trade repeat kaam aaya?</h2><div class="table-wrap"><table><tbody id="btDist"></tbody></table></div></div>
+    <div class="card"><h2>Har din ka plan</h2><div class="table-wrap"><table>
+      <thead><tr><th>Day</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Trades</th><th>PnL</th></tr></thead>
+      <tbody id="btPlans"></tbody></table></div></div>
+  </section>
 </main>
 
 <!-- ================= SETTINGS ================= -->

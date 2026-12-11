@@ -15,6 +15,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from .analysis import suggest
+from .backtest import parse_csv, run_backtest
 from .broker_config import BrokerConfig
 from .brokers.paper import PaperBroker
 from .brokers.shark import SharkBroker
@@ -309,3 +310,38 @@ async def suggest_setup(symbol: str, rr: float = 2.0, atr_mult: float = 1.0):
                     f"BUY {s['buy']['entry']}/{s['buy']['stoploss']}/{s['buy']['target']} | "
                     f"SELL {s['sell']['entry']}/{s['sell']['stoploss']}/{s['sell']['target']} -> {s['recommended']}")
     return {"symbol": symbol, **s}
+
+
+class BacktestIn(BaseModel):
+    symbol: str = "BTCUSDT"
+    days: int = Field(90, ge=20, le=365)
+    mode: str = "auto"            # auto | BUY | SELL
+    rr: float = Field(2.0, ge=0.5, le=10)
+    atr_mult: float = Field(1.0, ge=0.2, le=5)
+    max_trades: int = Field(3, ge=1, le=3)
+    risk: float = Field(10.0, gt=0)          # har trade ka risk (USDT)
+    fee_pct: float = Field(0.05, ge=0, le=1)  # har side
+    valid_hours: float = Field(24, gt=0, le=72)
+    csv: str | None = None                   # optional: 1h candles time,open,high,low,close
+
+
+@app.post("/api/backtest", dependencies=[Depends(auth)])
+async def backtest(b: BacktestIn):
+    if b.mode not in ("auto", "BUY", "SELL"):
+        raise HTTPException(400, "mode auto / BUY / SELL")
+    try:
+        if b.csv and b.csv.strip():
+            hourly, source = parse_csv(b.csv), "CSV"
+        else:
+            hourly = await engine.broker.get_candles(b.symbol.strip().upper(), "1h", (b.days + 16) * 24)
+            source = f"{engine.broker.name} 1h candles" + (" (paper = nakli demo data)" if engine.broker is paper else "")
+        res = run_backtest(hourly, b.mode, b.rr, b.atr_mult, b.max_trades, b.risk, b.fee_pct, b.valid_hours)
+    except NotImplementedError:
+        raise HTTPException(400, "Is broker se candles nahi milti; CSV daalo")
+    except Exception as e:
+        raise HTTPException(400, f"Backtest nahi chala: {e}")
+    s = res["summary"]
+    memory.remember("BacktestBrain", f"{b.symbol} {res['params']['from']}..{res['params']['to']} ({source})",
+                    f"{s['days']} din, {s['trades']} trades, PnL {s['total_pnl']:.2f}, "
+                    f"plan success {s['plan_success_rate']}%")
+    return {**res, "source": source}
