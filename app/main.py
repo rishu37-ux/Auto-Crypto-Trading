@@ -37,7 +37,7 @@ logging.basicConfig(level=logging.INFO)
 
 memory = BrainMemory(os.getenv("DB_PATH", "data/brain_memory.db"))
 config = BrokerConfig(os.getenv("BROKER_CONFIG_PATH", "data/broker_config.json"))
-paper = PaperBroker()
+paper = PaperBroker(protective=config.get("broker_sl_tp") == "1")
 
 
 def _initial_broker():
@@ -105,6 +105,13 @@ class ConfigIn(BaseModel):
     ts_header: str | None = None
     sign_mode: str | None = None
     leverage: str | None = None
+    broker_sl_tp: str | None = None
+    stop_order_type: str | None = None
+    tp_order_type: str | None = None
+    stop_price_field: str | None = None
+    order_status_path: str | None = None
+    cancel_path: str | None = None
+    candles_path: str | None = None
     telegram_token: str | None = None
     telegram_chat_id: str | None = None
 
@@ -124,7 +131,11 @@ def save_config(c: ConfigIn):
         config.update(c.model_dump())
     except ValueError as e:
         raise HTTPException(400, str(e))
-    memory.remember("Engine", "Shark connection settings saved", "Saved (secret masked)")
+    flag = config.get("broker_sl_tp") == "1"
+    paper.protective = flag
+    if engine.broker is not paper:
+        engine.broker.protective = flag
+    memory.remember("Engine", "Settings saved", f"Saved (secret masked), broker SL/TP {'ON' if flag else 'OFF'}")
     return {**config.masked(), "active": engine.broker.name}
 
 

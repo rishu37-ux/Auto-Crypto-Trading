@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-from .base import Broker, OrderResult
+from .base import Broker, OrderResult, OrderStatus
 
 
 def _first(d, *keys, default=None):
@@ -20,6 +20,22 @@ def _first(d, *keys, default=None):
         if isinstance(d, dict) and d.get(k) not in (None, ""):
             return d[k]
     return default
+
+
+def parse_candles(rows) -> list[dict]:
+    """[[t,o,h,l,c,...]] ya [{time/open/high/low/close}] dono format samajhta hai."""
+    out = []
+    for r in rows or []:
+        if isinstance(r, (list, tuple)):
+            t, o, h, l, c = r[:5]
+        else:
+            t = _first(r, "t", "time", "timestamp", "open_time", "openTime")
+            o, h = _first(r, "o", "open"), _first(r, "h", "high")
+            l, c = _first(r, "l", "low"), _first(r, "c", "close")
+        t = float(t)
+        out.append({"t": t / 1000 if t > 1e11 else t, "o": float(o), "h": float(h), "l": float(l), "c": float(c)})
+    out.sort(key=lambda x: x["t"])
+    return out
 
 
 class SharkBroker(Broker):
@@ -31,6 +47,7 @@ class SharkBroker(Broker):
             raise RuntimeError("Shark API key / secret set nahi hai (dashboard > Shark Exchange connection)")
         self.client = httpx.AsyncClient(base_url=cfg["base_url"].rstrip("/"), timeout=10,
                                         transport=transport)
+        self.protective = str(cfg.get("broker_sl_tp", "0")) == "1"
 
     # ---------- auth ----------
     def _sign(self, ts: str, method: str, path: str, body: str) -> str:
@@ -93,6 +110,57 @@ class SharkBroker(Broker):
         avg = _first(order, "avg_price", "avgPrice", "price_per_unit", "price")
         avg = float(avg) if avg else await self.get_ltp(symbol)
         return OrderResult(order_id=oid, avg_price=avg, status=str(_first(order, "status", default="PLACED")))
+
+    # ---------- protective SL / TP ----------
+    async def _conditional(self, order_type: str, symbol: str, side: str, quantity: float, price: float) -> str:
+        payload = {
+            "symbol": symbol,
+            "side": side.lower(),
+            "order_type": order_type,
+            "quantity": quantity,
+            self.cfg.get("stop_price_field") or "stop_price": price,
+        }
+        if self.cfg.get("market") == "futures":
+            payload["reduce_only"] = True  # sirf position band kare, nayi na khole
+        data = await self._private("POST", self.cfg["order_path"], payload)
+        order = _first(data, "data", "order", "result", default=data)
+        if isinstance(order, list):
+            order = order[0] if order else {}
+        oid = _first(order, "id", "order_id", "orderId")
+        if oid is None:
+            raise RuntimeError(f"Order id nahi mila: {str(data)[:300]}")
+        return str(oid)
+
+    async def stop_order(self, symbol, side, quantity, stop_price) -> str:
+        return await self._conditional(self.cfg.get("stop_order_type", "stop_market"), symbol, side, quantity, stop_price)
+
+    async def take_profit_order(self, symbol, side, quantity, price) -> str:
+        return await self._conditional(self.cfg.get("tp_order_type", "take_profit_market"), symbol, side, quantity, price)
+
+    async def order_status(self, symbol, order_id) -> OrderStatus:
+        data = await self._private("POST", self.cfg["order_status_path"], {"id": order_id, "symbol": symbol})
+        order = _first(data, "data", "order", "result", default=data)
+        if isinstance(order, list):
+            order = order[0] if order else {}
+        raw = str(_first(order, "status", "state", default="")).lower()
+        avg = _first(order, "avg_price", "avgPrice", "price_per_unit")
+        if raw in ("filled", "closed", "executed", "complete", "completed"):
+            return OrderStatus("FILLED", float(avg) if avg else None)
+        if raw in ("cancelled", "canceled", "rejected", "expired"):
+            return OrderStatus("CANCELLED")
+        return OrderStatus("OPEN")
+
+    async def cancel_order(self, symbol, order_id) -> None:
+        await self._private("POST", self.cfg["cancel_path"], {"id": order_id, "symbol": symbol})
+
+    async def get_candles(self, symbol: str, interval: str = "1d", limit: int = 60) -> list[dict]:
+        r = await self.client.get(self.cfg["candles_path"],
+                                  params={"symbol": symbol, "interval": interval, "limit": limit})
+        if r.status_code >= 400:
+            raise RuntimeError(f"Candles {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        rows = _first(data, "data", "result", "candles", default=data) if isinstance(data, dict) else data
+        return parse_candles(rows)
 
     async def balance(self) -> object:
         return await self._private("POST", self.cfg["balance_path"])

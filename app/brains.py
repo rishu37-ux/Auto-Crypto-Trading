@@ -89,12 +89,13 @@ class ExitBrain:
     def __init__(self, memory: BrainMemory):
         self.m = memory
 
-    def think(self, plan: dict, ltp: float) -> Decision:
+    def think(self, plan: dict, ltp: float, trade: dict | None = None) -> Decision:
         buy = plan["side"] == "BUY"
+        sl = trade["current_sl"] if trade and trade.get("current_sl") is not None else plan["stoploss"]
         if (buy and ltp >= plan["target"]) or (not buy and ltp <= plan["target"]):
             d = Decision("TARGET", f"LTP {ltp} ne TARGET {plan['target']} hit kiya")
-        elif (buy and ltp <= plan["stoploss"]) or (not buy and ltp >= plan["stoploss"]):
-            d = Decision("STOPLOSS", f"LTP {ltp} ne STOPLOSS {plan['stoploss']} hit kiya")
+        elif (buy and ltp <= sl) or (not buy and ltp >= sl):
+            d = Decision("STOPLOSS", f"LTP {ltp} ne STOPLOSS {sl} hit kiya")
         else:
             return Decision("HOLD", "")
         self.m.remember(self.name, f"Trade #{plan['trades_done']} monitor", d.reason, plan["id"])

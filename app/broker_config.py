@@ -25,6 +25,14 @@ FIELDS = {
     # ts_method_path_body = HMAC(secret, timestamp + METHOD + path + body)
     "sign_mode": ("SHARK_SIGN_MODE", "body"),
     "leverage": ("SHARK_LEVERAGE", "1"),
+    # Broker-side SL/TP (1 = entry ke turant baad exchange par stop + target orders)
+    "broker_sl_tp": ("BROKER_SL_TP", "1"),
+    "stop_order_type": ("SHARK_STOP_ORDER_TYPE", "stop_market"),
+    "tp_order_type": ("SHARK_TP_ORDER_TYPE", "take_profit_market"),
+    "stop_price_field": ("SHARK_STOP_PRICE_FIELD", "stop_price"),
+    "order_status_path": ("SHARK_ORDER_STATUS_PATH", "/api/v1/orders/status"),
+    "cancel_path": ("SHARK_CANCEL_PATH", "/api/v1/orders/cancel"),
+    "candles_path": ("SHARK_CANDLES_PATH", "/api/v1/market/candles"),
     # Telegram alerts (BotFather se token, chat id @userinfobot se)
     "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
     "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),

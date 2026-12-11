@@ -148,7 +148,8 @@ async function loadHistory() {
 }
 
 // ---------- settings ----------
-const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id"];
+const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",
+  "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path"];
 const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
 function fillCfg(c) {
   CFG.forEach(k => {

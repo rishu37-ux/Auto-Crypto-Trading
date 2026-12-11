@@ -4,6 +4,10 @@ Plan lifecycle:
     ARMED --(entry trigger)--> IN_TRADE --(TARGET)--> CLOSED
                                    |
                                    +--(STOPLOSS)--> trades < 3 ? ARMED (repeat) : CLOSED
+
+Entry ke turant baad (broker.protective=True) exchange par SL + Target orders rakhe jaate hain.
+Bot / VPS band ho jaye tab bhi exchange position band karega. Bot har tick me pehle check karta
+hai ki exchange ne fill kiya ya nahi; LTP se SL/TP dikhe to backup ke taur par khud exit karta hai.
 """
 import asyncio
 import logging
@@ -77,10 +81,13 @@ class Engine:
         if not plan or plan["status"] not in ("ARMED", "IN_TRADE"):
             raise ValueError("Plan active nahi hai")
         trade = self.m.open_trade_for(plan_id)
+        if trade:
+            await self._cancel_protective(plan, trade)
         if trade and square_off:
-            res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), plan["quantity"])
+            qty = trade["qty_open"] if trade.get("qty_open") is not None else plan["quantity"]
+            res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), qty)
             self.m.close_trade(trade["id"], res.order_id, res.avg_price, "CANCELLED",
-                               self._pnl(plan, trade["entry_fill"], res.avg_price))
+                               (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], res.avg_price, qty))
         self.m.update_plan(plan_id, status="CANCELLED", close_reason=reason)
         self.m.remember("Engine", reason, "Plan CANCELLED"
                         + (" + position square-off" if trade and square_off else ""), plan_id)
@@ -146,38 +153,119 @@ class Engine:
                 return
             d = self.entry_brain.think(plan, ltp)
             if d.action == "ENTER":
-                res = await self.broker.market_order(plan["symbol"], plan["side"], plan["quantity"])
-                n = plan["trades_done"] + 1
-                self.m.open_trade(plan["id"], n, res.order_id, res.avg_price)
-                self.m.update_plan(plan["id"], status="IN_TRADE", trades_done=n)
-                self.m.remember("OrderAgent", f"{plan['side']} market order sent",
-                                f"Trade #{n} filled @ {res.avg_price} (order {res.order_id})", plan["id"])
-                await self._notify(f"🔵 Trade #{n} ENTRY - plan #{plan['id']}\n{plan['side']} {plan['symbol']} "
-                                   f"@ {res.avg_price}\nSL {plan['stoploss']} | TP {plan['target']}")
-
+                await self._enter(plan)
         elif plan["status"] == "IN_TRADE":
-            d = self.exit_brain.think(plan, ltp)
-            if d.action == "HOLD":
-                return
             trade = self.m.open_trade_for(plan["id"])
-            res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), plan["quantity"])
-            pnl = self._pnl(plan, trade["entry_fill"], res.avg_price)
-            self.m.close_trade(trade["id"], res.order_id, res.avg_price, d.action, pnl)
-            self.m.remember("OrderAgent", f"Exit {opposite(plan['side'])} market order",
-                            f"Trade #{trade['trade_no']} {d.action} @ {res.avg_price}, PnL {pnl:.4f}", plan["id"])
-            plan = self.m.get_plan(plan["id"])
-            r = self.repeat_brain.think(plan, d.action)
-            icon = "🎯" if d.action == "TARGET" else "🔴"
-            await self._notify(f"{icon} Trade #{trade['trade_no']} {d.action} - plan #{plan['id']}\n"
-                               f"{plan['symbol']} exit @ {res.avg_price}, PnL {pnl:.4f}\n"
-                               + ("🔁 Order repeat: agla trade arm" if r.action == "REPEAT" else "✅ System band"))
-            if r.action == "REPEAT":
-                self.m.update_plan(plan["id"], status="ARMED",
-                                   trigger_dir=EntryBrain.direction(plan["entry"], ltp))
-            else:
-                self.m.update_plan(plan["id"], status="CLOSED", close_reason=r.reason)
+            if trade is None:  # data mismatch se bachao
+                self.m.update_plan(plan["id"], status="ARMED")
+                return
+            await self._manage(plan, trade, ltp)
+
+    # ---------- entry ----------
+    async def _enter(self, plan: dict):
+        res = await self.broker.market_order(plan["symbol"], plan["side"], plan["quantity"])
+        n = plan["trades_done"] + 1
+        tid = self.m.open_trade(plan["id"], n, res.order_id, res.avg_price, plan["quantity"], plan["stoploss"])
+        self.m.update_plan(plan["id"], status="IN_TRADE", trades_done=n)
+        self.m.remember("OrderAgent", f"{plan['side']} market order sent",
+                        f"Trade #{n} filled @ {res.avg_price} (order {res.order_id})", plan["id"])
+        prot = ""
+        if self.broker.protective:
+            prot = await self._place_protective(plan, self.m.open_trade_for(plan["id"]))
+        await self._notify(f"🔵 Trade #{n} ENTRY - plan #{plan['id']}\n{plan['side']} {plan['symbol']} "
+                           f"@ {res.avg_price}\nSL {plan['stoploss']} | TP {plan['target']}{prot}")
+        return tid
+
+    # ---------- broker-side protective orders ----------
+    async def _place_protective(self, plan: dict, trade: dict) -> str:
+        """Exchange par stop + target orders. Fail ho to bot khud monitor karta rahega."""
+        exit_side = opposite(plan["side"])
+        qty = trade["qty_open"]
+        ids = {}
+        try:
+            ids["sl_order_id"] = await self.broker.stop_order(plan["symbol"], exit_side, qty, trade["current_sl"])
+            ids["tp_order_id"] = await self.broker.take_profit_order(plan["symbol"], exit_side, qty, plan["target"])
+            self.m.update_trade(trade["id"], **ids)
+            self.m.remember("ProtectionAgent", f"Trade #{trade['trade_no']} broker par SL/TP",
+                            f"SL order {ids['sl_order_id']} @ {trade['current_sl']}, "
+                            f"TP order {ids['tp_order_id']} @ {plan['target']}", plan["id"])
+            return "\n🛡️ SL/TP exchange par bhi laga diya"
+        except Exception as e:
+            if ids:
+                self.m.update_trade(trade["id"], **ids)
+                await self._cancel_protective(plan, {**trade, **ids})
+            self.m.remember("ProtectionAgent", "Broker SL/TP place fail",
+                            f"Bot khud SL/TP monitor karega: {e}", plan["id"])
+            return f"\n⚠️ Exchange par SL/TP nahi laga ({str(e)[:120]}); bot khud monitor kar raha hai"
+
+    async def _protective_fill(self, plan: dict, trade: dict):
+        """Agar exchange ne SL ya TP order fill kar diya ho to (outcome, price, order_id)."""
+        for key, outcome in (("tp_order_id", "TARGET"), ("sl_order_id", "STOPLOSS")):
+            oid = trade.get(key)
+            if not oid:
+                continue
+            st = await self.broker.order_status(plan["symbol"], oid)
+            if st.status == "FILLED":
+                price = st.avg_price or await self.broker.get_ltp(plan["symbol"])
+                return outcome, price, oid
+        return None
+
+    async def _cancel_protective(self, plan: dict, trade: dict) -> None:
+        for key in ("sl_order_id", "tp_order_id", "tp1_order_id"):
+            oid = trade.get(key)
+            if not oid:
+                continue
+            try:
+                await self.broker.cancel_order(plan["symbol"], oid)
+            except Exception as e:
+                self.m.remember("ProtectionAgent", f"Cancel {oid} fail", str(e), plan["id"])
+        self.m.update_trade(trade["id"], sl_order_id=None, tp_order_id=None, tp1_order_id=None)
+
+    # ---------- open trade management ----------
+    async def _manage(self, plan: dict, trade: dict, ltp: float):
+        # 1) Exchange ne pehle hi SL/TP fill kar diya?
+        if trade.get("sl_order_id") or trade.get("tp_order_id"):
+            filled = await self._protective_fill(plan, trade)
+            if filled:
+                outcome, price, oid = filled
+                await self._cancel_protective(plan, trade)  # dusra order hatao
+                self.m.remember("ProtectionAgent", f"Exchange ne {outcome} order fill kiya",
+                                f"Trade #{trade['trade_no']} exit @ {price} (order {oid})", plan["id"])
+                await self._finish(plan, trade, outcome, price, oid, ltp)
+                return
+        # 2) Bot ka backup check (LTP se)
+        d = self.exit_brain.think(plan, ltp, trade)
+        if d.action == "HOLD":
+            return
+        if trade.get("sl_order_id") or trade.get("tp_order_id"):
+            await self._cancel_protective(plan, trade)
+            # cancel ke beech exchange ne fill kar diya ho to double exit mat karo
+            filled = await self._protective_fill(plan, trade)
+            if filled:
+                await self._finish(plan, trade, filled[0], filled[1], filled[2], ltp)
+                return
+        res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), trade["qty_open"])
+        self.m.remember("OrderAgent", f"Exit {opposite(plan['side'])} market order",
+                        f"Trade #{trade['trade_no']} {d.action} @ {res.avg_price}", plan["id"])
+        await self._finish(plan, trade, d.action, res.avg_price, res.order_id, ltp)
+
+    async def _finish(self, plan: dict, trade: dict, outcome: str, price: float, order_id: str, ltp: float):
+        pnl = (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], price, trade["qty_open"])
+        self.m.close_trade(trade["id"], order_id, price, outcome, pnl)
+        self.m.update_trade(trade["id"], qty_open=0)
+        plan = self.m.get_plan(plan["id"])
+        r = self.repeat_brain.think(plan, outcome)
+        icon = {"TARGET": "🎯", "PARTIAL": "🎯"}.get(outcome, "🔴")
+        await self._notify(f"{icon} Trade #{trade['trade_no']} {outcome} - plan #{plan['id']}\n"
+                           f"{plan['symbol']} exit @ {price}, PnL {pnl:.4f}\n"
+                           + ("🔁 Order repeat: agla trade arm" if r.action == "REPEAT" else "✅ System band"))
+        if r.action == "REPEAT":
+            self.m.update_plan(plan["id"], status="ARMED",
+                               trigger_dir=EntryBrain.direction(plan["entry"], ltp))
+        else:
+            self.m.update_plan(plan["id"], status="CLOSED", close_reason=r.reason)
 
     @staticmethod
-    def _pnl(plan, entry_fill, exit_fill) -> float:
+    def _pnl(plan, entry_fill, exit_fill, qty=None) -> float:
         diff = exit_fill - entry_fill if plan["side"] == "BUY" else entry_fill - exit_fill
-        return diff * plan["quantity"]
+        return diff * (plan["quantity"] if qty is None else qty)

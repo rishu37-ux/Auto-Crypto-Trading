@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS trades (
     outcome TEXT,                      -- OPEN | TARGET | STOPLOSS | CANCELLED
     pnl REAL
 );
+CREATE TABLE IF NOT EXISTS kv (
+    k TEXT PRIMARY KEY,
+    v TEXT
+);
 CREATE TABLE IF NOT EXISTS brain_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -54,6 +58,26 @@ CREATE TABLE IF NOT EXISTS brain_log (
 """
 
 
+PLAN_EXTRA = {
+    "expires_at": "REAL",
+    "breakeven_r": "REAL",   # price itne R favour me jaye to SL entry par
+    "trail_r": "REAL",       # trailing SL: best price se itne R peeche
+    "tp1": "REAL",           # partial booking level
+    "tp1_pct": "REAL",       # TP1 par kitna % quantity book
+}
+TRADE_EXTRA = {
+    "qty": "REAL",
+    "qty_open": "REAL",
+    "current_sl": "REAL",
+    "best_price": "REAL",
+    "tp1_done": "INTEGER DEFAULT 0",
+    "realized_pnl": "REAL DEFAULT 0",
+    "sl_order_id": "TEXT",   # broker par rakha protective stop order
+    "tp_order_id": "TEXT",   # broker par rakha target order
+    "tp1_order_id": "TEXT",
+}
+
+
 class BrainMemory:
     def __init__(self, path: str):
         if path != ":memory:":
@@ -63,10 +87,16 @@ class BrainMemory:
         self._lock = threading.RLock()
         with self._lock:
             self._db.executescript(SCHEMA)
-            cols = {r[1] for r in self._db.execute("PRAGMA table_info(plans)")}
-            if "expires_at" not in cols:  # purane database ke liye migration
-                self._db.execute("ALTER TABLE plans ADD COLUMN expires_at REAL")
+            # purane database ke liye migration (naye columns)
+            self._ensure_columns("plans", PLAN_EXTRA)
+            self._ensure_columns("trades", TRADE_EXTRA)
             self._db.commit()
+
+    def _ensure_columns(self, table: str, cols: dict) -> None:
+        have = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
+        for name, typ in cols.items():
+            if name not in have:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
 
     # ---------- low level ----------
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -125,13 +155,27 @@ class BrainMemory:
         return self._all("SELECT * FROM plans ORDER BY id DESC LIMIT ?", (limit,))
 
     # ---------- trades ----------
-    def open_trade(self, plan_id, trade_no, order_id, fill) -> int:
+    def open_trade(self, plan_id, trade_no, order_id, fill, qty=None, sl=None) -> int:
         cur = self._exec(
-            """INSERT INTO trades (plan_id, trade_no, entry_order_id, entry_fill, entry_time, outcome)
-               VALUES (?,?,?,?,?, 'OPEN')""",
-            (plan_id, trade_no, order_id, fill, time.time()),
+            """INSERT INTO trades (plan_id, trade_no, entry_order_id, entry_fill, entry_time, outcome,
+                                   qty, qty_open, current_sl, best_price, tp1_done, realized_pnl)
+               VALUES (?,?,?,?,?, 'OPEN', ?,?,?,?, 0, 0)""",
+            (plan_id, trade_no, order_id, fill, time.time(), qty, qty, sl, fill),
         )
         return cur.lastrowid
+
+    def update_trade(self, trade_id: int, **fields) -> None:
+        cols = ", ".join(f"{k}=?" for k in fields)
+        self._exec(f"UPDATE trades SET {cols} WHERE id=?", (*fields.values(), trade_id))
+
+    # ---------- key/value (risk locks etc.) ----------
+    def kv_get(self, k: str, default=None):
+        r = self._one("SELECT v FROM kv WHERE k=?", (k,))
+        return json.loads(r["v"]) if r else default
+
+    def kv_set(self, k: str, v) -> None:
+        self._exec("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                   (k, json.dumps(v)))
 
     def close_trade(self, trade_id, order_id, fill, outcome, pnl) -> None:
         self._exec(

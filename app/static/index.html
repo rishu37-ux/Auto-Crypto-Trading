@@ -112,6 +112,12 @@
       <div><label>MARKET</label><select id="c_market"><option value="futures">Futures</option><option value="spot">Spot</option></select></div>
       <div><label>LEVERAGE (futures)</label><input id="c_leverage" type="number" min="1" value="1"></div>
     </div>
+    <label>SL / TARGET EXCHANGE PAR BHI</label>
+    <select id="c_broker_sl_tp">
+      <option value="1">ON - entry ke baad exchange par SL + Target order (recommended)</option>
+      <option value="0">OFF - sirf bot monitor karega</option>
+    </select>
+    <div class="hint">ON se bot/VPS band ho tab bhi exchange position protect karega. Bot backup me bhi dekhta rehta hai.</div>
     <details>
       <summary>Advanced API settings (Shark API docs se milao)</summary>
       <label>BASE URL</label><input id="c_base_url">
@@ -122,6 +128,16 @@
         <div><label>KEY HEADER</label><input id="c_key_header"></div>
         <div><label>SIGNATURE HEADER</label><input id="c_sign_header"></div>
       </div>
+      <div class="row2">
+        <div><label>STOP ORDER TYPE</label><input id="c_stop_order_type"></div>
+        <div><label>TARGET ORDER TYPE</label><input id="c_tp_order_type"></div>
+      </div>
+      <label>STOP PRICE FIELD</label><input id="c_stop_price_field">
+      <div class="row2">
+        <div><label>ORDER STATUS PATH</label><input id="c_order_status_path"></div>
+        <div><label>CANCEL PATH</label><input id="c_cancel_path"></div>
+      </div>
+      <label>CANDLES PATH</label><input id="c_candles_path">
       <label>TIMESTAMP HEADER (khaali = nahi bhejna)</label><input id="c_ts_header">
       <label>SIGNING</label>
       <select id="c_sign_mode">
