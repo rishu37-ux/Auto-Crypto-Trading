@@ -83,7 +83,7 @@ class PaperBroker(Broker):
         vol = 0.025 if sec == 86400 else 0.006
         closes = [last]
         for _ in range(limit - 1):
-            closes.append(closes[-1] / (1 + rnd.gauss(0.0005, vol)))
+            closes.append(closes[-1] / (1 + rnd.gauss(0, vol)))  # drift nahi: fake trend se backtest jhootha achha na dikhe
         closes.reverse()
         now = time.time()
         start = now - now % sec - (limit - 1) * sec
