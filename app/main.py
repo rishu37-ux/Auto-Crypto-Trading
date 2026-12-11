@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
+from .analysis import suggest
 from .broker_config import BrokerConfig
 from .brokers.paper import PaperBroker
 from .brokers.shark import SharkBroker
@@ -284,3 +285,23 @@ async def telegram_test():
 def risk_unlock():
     engine.unlock_today()
     return engine.risk_status()
+
+
+@app.get("/api/suggest", dependencies=[Depends(auth)])
+async def suggest_setup(symbol: str, rr: float = 2.0, atr_mult: float = 1.0):
+    symbol = symbol.strip().upper()
+    if not (0.5 <= rr <= 10 and 0.2 <= atr_mult <= 5):
+        raise HTTPException(400, "rr 0.5-10 aur atr_mult 0.2-5 ke beech")
+    try:
+        candles = await engine.broker.get_candles(symbol, "1d", 60)
+        s = suggest(candles, rr, atr_mult)
+    except NotImplementedError:
+        raise HTTPException(400, "Is broker se candles nahi milti")
+    except Exception as e:
+        raise HTTPException(400, f"Suggestion nahi bana: {e}")
+    p = s["prev"]
+    memory.remember("AnalysisBrain", f"{symbol} kal: O {p['o']:.6g} H {p['h']:.6g} L {p['l']:.6g} C {p['c']:.6g}, "
+                    f"ATR {s['atr']}, trend {s['trend']}",
+                    f"BUY {s['buy']['entry']}/{s['buy']['stoploss']}/{s['buy']['target']} | "
+                    f"SELL {s['sell']['entry']}/{s['sell']['stoploss']}/{s['sell']['target']} -> {s['recommended']}")
+    return {"symbol": symbol, **s}

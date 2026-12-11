@@ -41,6 +41,30 @@ $("ltpBtn").onclick = async () => {
   catch (e) { $("ltpHint").textContent = "❌ " + e.message; }
 };
 
+let lastSuggest = null;
+$("suggestBtn").onclick = async () => {
+  const box = $("suggestBox");
+  box.hidden = false; box.innerHTML = "Candles dekh raha hoon…";
+  try {
+    const s = await api(`/api/suggest?symbol=${encodeURIComponent($("symbol").value.trim().toUpperCase())}&rr=${+$("rr").value || 2}`);
+    lastSuggest = s;
+    const p = s.prev, row = (k, o) => `<tr class="${s.recommended === k ? "rec" : ""}"><td class="${k === "BUY" ? "pos" : "neg"}">${k}${s.recommended === k ? " ★" : ""}</td>
+      <td class="num">${fmt(o.entry)}</td><td class="num">${fmt(o.stoploss)}</td><td class="num">${fmt(o.target)}</td>
+      <td><button class="btn" onclick="useSuggest('${k}')">Use</button></td></tr>`;
+    box.innerHTML = `<div class="muted">${esc(s.symbol)} kal (5:30 close): O ${fmt(p.o)} · H ${fmt(p.h)} · L ${fmt(p.l)} · C ${fmt(p.c)}<br>
+      ATR(14) ${fmt(s.atr)} · SMA20 ${fmt(s.sma20)} · trend <b class="${s.trend === "UP" ? "pos" : "neg"}">${s.trend}</b></div>
+      <table><thead><tr><th></th><th>Entry</th><th>SL</th><th>Target</th><th></th></tr></thead><tbody>${row("BUY", s.buy)}${row("SELL", s.sell)}</tbody></table>
+      <ul>${s.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
+      <div class="muted">Sirf sujhav hai: chart dekh ke khud decide karo.</div>`;
+  } catch (e) { box.innerHTML = `<span class="neg">❌ ${esc(e.message)}</span>`; }
+};
+function useSuggest(k) {
+  const o = lastSuggest[k.toLowerCase()];
+  document.querySelector(`.sides button[data-side=${k}]`).click();
+  $("entry").value = o.entry; $("stoploss").value = o.stoploss; $("target").value = o.target;
+  preview();
+}
+
 function vals() {
   return { entry: +$("entry").value, sl: +$("stoploss").value, tp: +$("target").value, risk: +$("risk").value, qty: +$("quantity").value };
 }

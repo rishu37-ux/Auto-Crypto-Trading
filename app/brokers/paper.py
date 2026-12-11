@@ -6,6 +6,8 @@ protective=True par ye exchange ki tarah stop / take-profit orders bhi rakhta ha
 aur price cross hote hi unhe khud fill kar deta hai (bot chale ya na chale).
 """
 import itertools
+import random
+import time
 
 from .base import Broker, OrderResult, OrderStatus
 
@@ -72,3 +74,24 @@ class PaperBroker(Broker):
     async def cancel_order(self, symbol, order_id) -> None:
         if self.pending.pop(order_id, None) is not None:
             self.status[order_id] = OrderStatus("CANCELLED")
+
+    async def get_candles(self, symbol: str, interval: str = "1d", limit: int = 60) -> list[dict]:
+        """Demo ke liye nakli (par har baar same) candles, jo abhi ke price par khatam hoti hain."""
+        sec = {"1h": 3600, "4h": 14400, "1d": 86400}.get(interval, 86400)
+        rnd = random.Random(f"{symbol.upper()}-{interval}")
+        last = await self.get_ltp(symbol)
+        vol = 0.025 if sec == 86400 else 0.006
+        closes = [last]
+        for _ in range(limit - 1):
+            closes.append(closes[-1] / (1 + rnd.gauss(0.0005, vol)))
+        closes.reverse()
+        now = time.time()
+        start = now - now % sec - (limit - 1) * sec
+        out, prev = [], closes[0] * (1 - rnd.gauss(0, vol))
+        for i, c in enumerate(closes):
+            o = prev
+            h = max(o, c) * (1 + abs(rnd.gauss(0, vol / 2)))
+            l = min(o, c) * (1 - abs(rnd.gauss(0, vol / 2)))
+            out.append({"t": start + i * sec, "o": o, "h": h, "l": l, "c": c})
+            prev = c
+        return out

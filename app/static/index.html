@@ -30,6 +30,11 @@
       <datalist id="symbolList"></datalist>
       <div class="hint" id="ltpHint">List se chuno ya koi bhi symbol type karo</div>
 
+      <div class="suggest-row">
+        <button class="btn" id="suggestBtn">💡 Daily candle se suggest</button>
+        <label style="margin:0">R:R</label><input id="rr" type="number" step="0.5" value="2" style="width:64px">
+      </div>
+      <div class="suggest" id="suggestBox" hidden></div>
       <label>BUY / SELL</label>
       <div class="sides">
         <button type="button" class="buy on" data-side="BUY">BUY</button>
