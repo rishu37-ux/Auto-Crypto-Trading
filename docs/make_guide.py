@@ -85,8 +85,9 @@ TABLE([["Part", "Kya milega"],
        ["A", "Apne Windows PC par paper mode me test (5 minute)"],
        ["B", "VPS par 24x7 deploy (step by step)"],
        ["C", "Shark Exchange se connect karna (API key, test, LIVE)"],
-       ["D", "Roz subah ka routine, code update, problems ka hal"],
-       ["E", "Live jaane se pehle checklist"]], [20, 150])
+       ["D", "Saare features ka use: login/2FA, smart exit, risk limit, suggest, Telegram, backtest, mobile app"],
+       ["E", "Roz subah ka routine, code update, problems ka hal"],
+       ["F", "Live jaane se pehle checklist"]], [20, 150])
 story.append(Spacer(1, 6))
 H2("Bot kya karta hai")
 P("Aap subah daily candle dekh ke sirf <b>SYMBOL, BUY/SELL, ENTRY, STOPLOSS, TARGET, QUANTITY</b> daalte ho. "
@@ -207,16 +208,116 @@ BOX("<b>Pehla live trade bahut chhoti quantity se karo</b> aur Shark app me orde
     "side, quantity aur price sahi aaye.", "#fee2e2", "#dc2626")
 story.append(PageBreak())
 
-# ---------------- Part D ----------------
-H1("Part D: Roz ka routine aur maintenance")
+# ---------------- Part D: features ----------------
+H1("Part D: Saare features ka use")
+P("Dashboard me 4 tabs hain: <b>Trade</b>, <b>History &amp; Stats</b>, <b>Backtest</b>, <b>Settings</b>. "
+  "Neeche har feature kahan hai aur kaise use karna hai.")
+
+H2("D1. Login, password aur 2FA (sabse pehle)")
+LI("Pehla login: username <font name='M'>admin</font>, password <font name='M'>change-me</font> "
+   "(ya <font name='M'>.env</font> ka <font name='M'>DASHBOARD_PASSWORD</font>). Upar peela banner dikhe to password abhi badlo.",
+   "<b>Settings → Account &amp; security</b>: purana + naya password (8+ characters) → <b>Password badlo</b>.",
+   "<b>2FA setup</b> dabao → phone me Google Authenticator / Authy → \"+\" → \"Enter setup key\" → dikhayi key daalo "
+   "→ app ka 6-digit code daal ke <b>Enable</b>. Ab har login par code lagega.",
+   "5 baar galat password par account 5 minute ke liye lock ho jata hai.")
+BOX("2FA zaroor on karo: dashboard se asli orders lagte hain. Phone kho jaye to VPS par admin se 2FA off karwana padega.",
+    "#fee2e2", "#dc2626")
+
+H2("D2. Users (family / mentor ko sirf dekhne do)")
+P("<b>Settings → Users</b>: username, password aur role chuno → <b>User add karo</b>.")
+TABLE([["Role", "Kya kar sakta hai"],
+       ["admin", "Sab kuch: plan arm/cancel, STOP ALL, settings, users, backtest"],
+       ["viewer", "Sirf dekh sakta hai: plans, PnL, brain log, history. Koi order ya setting nahi."]], [30, 140])
+P("Har badlaav (login, plan arm, settings) <b>Brain log</b> me <b>AuditLog</b> ke naam se likha jata hai.")
+
+H2("D3. Daily candle se suggestion")
+LI("Trade tab → symbol chuno → <b>Daily candle se suggest</b> (bulb wala button) (R:R box me 2 = 1:2).",
+   "Kal ki candle (5:30 IST close) ka Open/High/Low/Close, ATR(14) aur trend dikhega.",
+   "Do setups: <b>BUY</b> = kal ke HIGH ke upar breakout, <b>SELL</b> = kal ke LOW ke neeche breakdown. "
+   "Trend wali side par ★. SL candle ka doosra sira ya 1×ATR (jo paas ho).",
+   "<b>Use</b> dabane se form bhar jata hai. Ye sirf sujhav hai: chart dekh ke khud decide karo.")
+
+H2("D4. Risk calculator")
+P("<b>RISK PER TRADE (USDT)</b> me likho ek SL par kitna loss manzoor hai (jaise 10). Quantity khud ban jayegi. "
+  "Neeche preview me R:R, SL par loss, Target par profit aur 3 SL ka worst case dikhta hai.")
+
+H2("D5. Smart exit: partial booking, breakeven, trailing SL")
+P("Trade form me <b>Smart exit (optional)</b> kholo. R = entry se SL ki doori.")
+TABLE([["Setting", "Example", "Kya hoga"],
+       ["TP1 + TP1 %", "TP1 110, 50%", "110 par aadhi quantity book, baaki Target tak; SL entry par aa jata hai"],
+       ["Breakeven at (R)", "1", "Price 1R favour me jate hi SL = entry (loss ka darr khatam)"],
+       ["Trailing SL (R)", "1.5", "SL best price se 1.5R peeche chalta hai, sirf aage badhta hai"]], [38, 32, 100])
+TABLE([["Result", "Matlab", "Repeat?"],
+       ["TARGET", "Poora target hit", "Nahi, system band"],
+       ["PARTIAL", "TP1 book hua, baaki SL/breakeven par nikla", "Nahi, system band"],
+       ["TRAILING", "Khiska hua SL hit (breakeven/trailing)", "Haan, SL wala rule (max 3)"],
+       ["STOPLOSS", "Original SL hit", "Haan (max 3)"]], [30, 95, 45])
+
+H2("D6. Exchange par SL/Target (bot band ho tab bhi safe)")
+P("<b>Settings → SL / TARGET EXCHANGE PAR BHI = ON</b> (default). Entry ke turant baad Shark par stop aur target "
+  "orders lag jaate hain. Bot ya VPS band ho jaye tab bhi exchange position band karega. Bot backup me price bhi dekhta hai.")
+BOX("Shark ke stop order ka naam / format docs se milana zaroori hai (Settings → Advanced: STOP ORDER TYPE, "
+    "TARGET ORDER TYPE, ORDER STATUS PATH, CANCEL PATH). Exchange order mana kare to bot khud SL/TP sambhalta hai "
+    "aur Telegram par bata deta hai.")
+
+H2("D7. Entry validity aur repeat")
+P("<b>VALID FOR</b> = entry kitne ghante tak trigger ho sakti hai (repeat entries bhi isi window me). "
+  "Time khatam = plan <b>EXPIRED</b>. Backtest me dekha gaya ki 24 ghante par SL aksar window ke baad lagta hai, "
+  "isliye repeat kam hota hai. Repeat chahiye to 48–72 ghante try karo, aur pehle backtest (D10) se check karo.")
+
+H2("D8. Daily loss limit aur STOP ALL")
+LI("<b>Settings → Risk limits</b>: DAILY MAX LOSS (USDT) aur MAX PLANS / DAY (0 = off) → Save.",
+   "Trading day = subah 5:30 IST se agle din 5:30 tak. Trade tab ke upar aaj ka PnL dikhta hai.",
+   "Limit tak loss hote hi: saare plans band, open positions square-off, kal 5:30 tak naya plan block, Telegram alert.",
+   "Zaroorat ho to <b>Aaj ka lock hatao</b>. Emergency me Trade tab ka laal <b>STOP ALL</b> button sab turant band karta hai.")
+
+H2("D9. Telegram: alerts aur phone se control")
+LI("Telegram me <b>@BotFather</b> → <font name='M'>/newbot</font> → token copy. Apne bot ko ek message bhejo (Start).",
+   "<b>@userinfobot</b> se apna chat id lo. Settings → Telegram alerts me token + chat id → Save → <b>Test message</b>.",
+   "Alerts: plan armed, entry, TP1, SL khiska, stoploss, target, repeat, system band, expiry, loss limit, errors.")
+TABLE([["Command", "Kaam"],
+       ["/status", "Active plans, LTP, aaj ka PnL"],
+       ["/plans  ·  /pnl", "Last 5 plans  ·  overall stats"],
+       ["/suggest BTCUSDT", "Daily candle se setup"],
+       ["/arm BTCUSDT BUY 100 95 110 0.01 [max] [valid_h]", "Naya plan (confirm ke baad)"],
+       ["/cancel 12  ·  /stopall", "Plan cancel  ·  sab band (confirm ke baad)"],
+       ["/confirm 1234", "Upar wala command 2 minute me confirm"]], [85, 85])
+P("Sirf aapki chat id se aaye commands chalte hain. Order wale commands bina <font name='M'>/confirm</font> code ke nahi chalte.")
+
+H2("D10. Backtest")
+LI("<b>Backtest</b> tab → symbol, days (20–365), side (Auto = trend), R:R, SL ATR x, max trades, risk, fee %, valid hours → <b>Run</b>.",
+   "Har din 5:30 par suggestion wala setup + aapka 3-trade rule, 1-hour candles par chalta hai.",
+   "Ek candle me SL aur Target dono chhuye to SL maana jata hai (conservative), taki result jhootha achha na dikhe.",
+   "Dekho: Total PnL, Plan success, Profit factor (1 se upar = faydemand), Max drawdown, aur "
+   "<b>Target trade #1/#2/#3 par</b>: isse pata chalta hai repeat kitna kaam aata hai.",
+   "Apna data: <b>Apna data (CSV)</b> me 1-hour candles (time,open,high,low,close).")
+BOX("Paper mode ka backtest nakli demo data par chalta hai. Asli faisla sirf Shark (LIVE) data ya asli CSV ke result par lo. "
+    "Pichhla result aage ki guarantee nahi hai.")
+
+H2("D11. Real-time price (WebSocket)")
+P("Settings → Advanced me <b>WEBSOCKET URL</b>, subscribe message aur keys (Shark docs se) daalo. "
+  "LTP ke aage bijli ka nishaan = real-time, warning nishaan = disconnect (bot 2 sec polling par chalta rehta hai). Khaali = sirf polling.")
+
+H2("D12. Phone par app (PWA)")
+LI("Phone me SSH tunnel app (jaise Termius) se tunnel banao, ya HTTPS domain lagao.",
+   "Chrome/Safari me dashboard kholo → menu → <b>Add to Home Screen</b>. App icon ban jayega.",
+   "Trading data kabhi cache nahi hota: app hamesha live data dikhata hai.")
+story.append(PageBreak())
+
+# ---------------- Part E ----------------
+H1("Part E: Roz ka routine aur maintenance")
 H2("Subah 5:30 ka routine")
-LI("PowerShell me SSH tunnel chalao (Step B9) aur dashboard kholo.",
-   "Daily candle analysis ke baad BUY/SELL, ENTRY, STOPLOSS, TARGET, QUANTITY bharo.",
-   "<b>Arm order</b> dabao. Plan ARMED dikhega; ab laptop band kar sakte ho.",
-   "Baad me <b>Plans</b> table (gol dots: laal = SL, hara = Target) aur <b>Brain log</b> me har decision dekho.",
-   "Kisi plan ko rokna ho to <b>Cancel</b>; khuli position market par band ho jaayegi.")
+LI("PowerShell me SSH tunnel chalao (Step B9), dashboard kholo aur login karo (2FA code).",
+   "<b>Daily candle se suggest</b> (bulb wala button) dekho, chart se milao, aur BUY/SELL, ENTRY, STOPLOSS, TARGET bharo.",
+   "Risk per trade daalo (quantity khud banegi). Chaho to Smart exit (TP1 / breakeven / trailing) set karo.",
+   "<b>Arm order</b> dabao. Plan ARMED dikhega; ab laptop band kar sakte ho. Telegram par alerts aate rahenge.",
+   "<b>Plans</b> table ke gol dots: laal = SL, hara = Target, peela = trailing SL, halka hara = partial.",
+   "Rokna ho to <b>Cancel</b> ya Telegram se <font name='M'>/cancel</font>; khuli position market par band ho jaayegi.")
 H2("Code update karna")
-CODE("cd /opt/Auto-Crypto-Trading && git pull && systemctl restart crypto-bot")
+CODE("cd /opt/Auto-Crypto-Trading && git pull\n"
+     ".venv/bin/pip install -r requirements.txt\n"
+     "systemctl restart crypto-bot")
+P("Docker use karte ho to: <font name='M'>git pull &amp;&amp; docker compose up -d --build</font>")
 H2("Common problems")
 TABLE([["Problem", "Hal"],
        ["No such file 'requirements.txt'", "Aap galat folder me ho. Pehle cd Auto-Crypto-Trading karo."],
@@ -224,20 +325,29 @@ TABLE([["Problem", "Hal"],
        ["Dashboard nahi khul raha", "SSH tunnel window khuli hai? VPS par: systemctl status crypto-bot"],
        ["Service fail", "journalctl -u crypto-bot -n 50 se error dekho"],
        ["Go LIVE nahi ho raha", "Test connection ka error padho (Part C4 table)."],
-       ["Broker switch nahi ho raha", "Pehle saare ARMED / IN_TRADE plans cancel karo."]], [60, 110])
+       ["Broker switch nahi ho raha", "Pehle saare ARMED / IN_TRADE plans cancel karo."],
+       ["Login lock (5 minute)", "5 galat koshish. 5 minute ruko, phir sahi password daalo."],
+       ["2FA code galat", "Phone ka time automatic (network time) par rakho; code 30 sec me badalta hai."],
+       ["Naya plan arm nahi ho raha", "Aaj ka loss limit / max plans hit? Trade tab ka upar wala bar dekho."],
+       ["Telegram par jawab nahi", "Token + chat id save hai? Bot ko pehle Start kiya? Test message dabao."],
+       ["Viewer kuch kar nahi pa raha", "Viewer sirf dekh sakta hai. Admin se kaam karwao."]], [60, 110])
 
 # ---------------- Part E ----------------
-H1("Part E: Live jaane se pehle checklist")
+story.append(PageBreak())
+H1("Part F: Live jaane se pehle checklist")
 for t in ["Kuch din VPS par paper mode me chala ke dekha",
           "Advanced API settings Shark docs se milayi",
           "API key me withdrawal OFF, IP whitelist me VPS IP",
           "Test connection: dono OK",
-          "DASHBOARD_PASSWORD badla, firewall (ufw) ON",
+          "Default password badla, 2FA ON, firewall (ufw) ON",
+          "Daily max loss set kiya, Telegram alerts ka test message aaya",
+          "Exchange par SL/TP order lagte hain: chhoti quantity se Shark app me check kiya",
+          "Backtest asli data par chalaya, Valid hours / R:R us hisaab se chune",
           "Pehla live trade chhoti quantity se, Shark app me confirm kiya"]:
     story.append(Paragraph(t, st["li"], bulletText="☐"))
 H2("Dhyan rakhein")
 LI("SL/TP par exit market order se hota hai: tez market me thoda slippage ho sakta hai.",
-   "Bot har 2 second price check karta hai; isse tez wick miss ho sakti hai.",
+   "WebSocket na ho to bot har 2 second price check karta hai; exchange wala SL/TP order isse bachata hai.",
    "Ye trading advice nahi hai; risk aapka hai.")
 
 
