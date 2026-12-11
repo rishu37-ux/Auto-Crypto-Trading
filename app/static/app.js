@@ -8,6 +8,7 @@ const time = ts => ts ? new Date(ts * 1000).toLocaleString("en-IN", { dateStyle:
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  if (r.status === 401 && !path.startsWith("/api/me/password")) { location.href = "/login"; throw new Error("Login karo"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail || j));
   return j;
@@ -253,5 +254,53 @@ $("tgTest").onclick = async () => {
   try { await saveCfg(); await api("/api/telegram/test", {}); show("tgOut", "✅ Message bheja, Telegram check karo"); } catch (e) { show("tgOut", "❌ " + e.message); }
 };
 
-refresh(); loadCfg();
+// ---------- account, 2FA, users ----------
+let me = null;
+async function loadMe() {
+  me = await api("/api/me");
+  document.body.classList.toggle("viewer", me.role !== "admin");
+  $("mePill").textContent = `👤 ${me.username} (${me.role})`;
+  $("tfaState").innerHTML = me.two_factor ? '<span class="dot ok"></span>2FA ON' : '<span class="dot"></span>2FA OFF';
+  $("tfaBtn").hidden = me.two_factor; $("tfaOffRow").hidden = !me.two_factor;
+  const warn = [];
+  if (me.default_password) warn.push("⚠️ Default password (change-me) use ho raha hai: Settings → Account me turant badlo.");
+  if (me.role !== "admin") warn.push("👁️ Viewer account: sirf dekh sakte ho, order / settings nahi badal sakte.");
+  $("banner").hidden = !warn.length; $("banner").innerHTML = warn.join("<br>");
+  if (me.role === "admin") loadUsers();
+}
+async function loadUsers() {
+  const list = await api("/api/users");
+  $("usersT").innerHTML = list.map(u => `<tr><td>${esc(u.username)}${u.id === me.id ? " <span class='muted'>(aap)</span>" : ""}</td><td>${u.role}</td>
+    <td>${u.two_factor ? "✅" : "–"}</td><td>${u.id === me.id ? "" : `<button class="small-btn" onclick="delUser(${u.id}, '${esc(u.username)}')">Delete</button>`}</td></tr>`).join("");
+}
+async function delUser(id, name) {
+  if (!confirm(`User ${name} delete karein?`)) return;
+  try { await api(`/api/users/${id}/delete`, {}); loadUsers(); } catch (e) { show("usersOut", "❌ " + e.message); }
+}
+$("nuBtn").onclick = async () => {
+  try { await api("/api/users", { username: $("nu_name").value, password: $("nu_pw").value, role: $("nu_role").value });
+    $("nu_name").value = $("nu_pw").value = ""; show("usersOut", "✅ User bana"); loadUsers(); }
+  catch (e) { show("usersOut", "❌ " + e.message); }
+};
+$("logoutBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+$("pwBtn").onclick = async () => {
+  try { await api("/api/me/password", { old: $("pw_old").value, new: $("pw_new").value }); alert("Password badla. Dobara login karo."); location.href = "/login"; }
+  catch (e) { show("accOut", "❌ " + e.message); }
+};
+$("tfaBtn").onclick = async () => {
+  try { const r = await api("/api/2fa/setup", {}); $("tfaBox").hidden = false; $("tfaSecret").textContent = r.secret.match(/.{1,4}/g).join(" "); $("tfaLink").href = r.uri; }
+  catch (e) { show("accOut", "❌ " + e.message); }
+};
+$("tfaEnable").onclick = async () => {
+  try { await api("/api/2fa/enable", { otp: $("tfaCode").value }); $("tfaBox").hidden = true; show("accOut", "✅ 2FA ON: agli baar login par code lagega"); loadMe(); }
+  catch (e) { show("accOut", "❌ " + e.message); }
+};
+$("tfaDisable").onclick = async () => {
+  if (!confirm("2FA band karna hai? Account kam safe hoga.")) return;
+  try { await api("/api/2fa/disable", { otp: $("tfaOffCode").value }); show("accOut", "2FA OFF"); loadMe(); }
+  catch (e) { show("accOut", "❌ " + e.message); }
+};
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+
+loadMe(); refresh(); loadCfg();
 setInterval(() => { refresh(); if (tab === "history") loadHistory(); }, 2000);

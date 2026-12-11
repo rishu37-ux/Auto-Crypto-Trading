@@ -119,8 +119,8 @@ CODE("pip install -r requirements.txt\ncopy .env.example .env")
 H2("Step A4: Dashboard chalao")
 CODE("python -m uvicorn app.main:app --port 8000")
 LI("Browser me <font name='M'>http://localhost:8000</font> kholo.",
-   "Username kuch bhi, password <font name='M'>change-me</font> (ise <font name='M'>.env</font> me "
-   "<font name='M'>DASHBOARD_PASSWORD</font> se badlo).",
+   "Login: username <font name='M'>admin</font>, password <font name='M'>change-me</font>. "
+   "Login ke baad <b>Settings → Account &amp; security</b> me password badlo aur 2FA on karo.",
    "<b>Paper mode: price simulate</b> box se price badal ke dekho: entry → SL → repeat → Target → band.",
    "Band karna ho to PowerShell me <b>Ctrl+C</b>.")
 story.append(PageBreak())
@@ -144,7 +144,7 @@ H2("Step B5: Python environment aur packages")
 CODE("cd /opt/Auto-Crypto-Trading\npython3 -m venv .venv\n.venv/bin/pip install -r requirements.txt")
 H2("Step B6: Settings file (.env)")
 CODE("cp .env.example .env\nnano .env")
-LI("<font name='M'>DASHBOARD_PASSWORD=</font> → koi strong password.",
+LI("<font name='M'>DASHBOARD_PASSWORD=</font> → koi strong password (pehli baar isi se admin user banta hai).",
    "<font name='M'>BROKER=paper</font> hi rehne do. Shark ka connection dashboard se hoga (Part C).",
    "Save: <b>Ctrl+O</b>, <b>Enter</b>, phir <b>Ctrl+X</b>.")
 H2("Step B7: 24x7 service chalu (crash / reboot par khud restart)")

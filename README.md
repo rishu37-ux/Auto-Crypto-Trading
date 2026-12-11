@@ -5,14 +5,18 @@ Baaki sab agents (brains) 24x7 sambhalte hain: entry trigger par order, SL/TP pa
 aur **stoploss hit hone par order repeat** (max 3 trades).
 
 ## Features
-- **Trade tab:** symbol dropdown (27 popular USDT pairs + koi bhi custom symbol), LTP button, BUY/SELL,
-  Entry/SL/Target, **risk calculator** (risk USDT daalo → quantity khud), live R:R aur worst-case loss,
-  **entry validity** (4/8/12/24h, warna plan EXPIRED), **STOP ALL kill switch**, brain log.
-- **History & Stats tab:** total PnL, win rate, avg win/loss, max drawdown, equity curve, daily PnL,
-  symbol-wise performance, saare trades ki list.
-- **Settings tab:** Shark Exchange connection (test + Go LIVE) aur **Telegram alerts**
-  (armed, entry, SL, target, repeat, band, expiry, cancel, errors).
-- Ek saath kai symbols ke plans chal sakte hain (jaise BTC aur ETH dono).
+- **Trade tab:** symbol dropdown (27 USDT pairs + custom), LTP, **daily candle se suggestion** (kal ka high/low,
+  ATR SL, trend), risk calculator, R:R preview, entry validity, **smart exit** (TP1 partial booking,
+  breakeven, trailing SL), STOP ALL, aaj ka PnL / loss-limit bar, brain log.
+- **Exchange-side SL/TP:** entry ke turant baad exchange par stop + target orders; bot/VPS band ho tab bhi
+  position protected. Bot backup me LTP bhi dekhta hai.
+- **Real-time price:** WebSocket (configurable), na chale to 2 sec polling.
+- **Risk limits:** daily max loss (sab band + kal tak block), max plans per day.
+- **History & Stats:** PnL, win rate, drawdown, equity curve, daily / symbol-wise.
+- **Backtest:** poora routine (5:30 setup + 3-trade repeat) 1h candles par; broker data ya CSV.
+- **Telegram:** har step ka alert + commands (/status, /arm, /cancel, /stopall ... `/confirm` code ke saath).
+- **Login + 2FA + users:** admin / viewer roles, Google Authenticator, audit log, brute-force lock.
+- **Mobile app (PWA):** phone browser me "Add to Home Screen".
 
 ## Repeat rules
 | Situation | Kya hoga |
@@ -47,7 +51,7 @@ SL hit ke baad repeat me bhi yahi logic – price wapas entry par aaye tab next 
 ## Sirf GitHub link se chalana (test ke liye, kuch install nahi)
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rishu37-ux/Auto-Crypto-Trading?ref=claude/youthful-brahmagupta-b3bba8)
 
-Button dabao → "Create codespace" → 1–2 minute me dashboard browser me khul jayega (password `change-me`).
+Button dabao → "Create codespace" → 1–2 minute me dashboard browser me khul jayega (login `admin` / `change-me`).
 Ye **sirf paper mode testing** ke liye hai: Codespace ~30 minute idle hone par band ho jata hai,
 to 24x7 live trading ke liye VPS hi chahiye (docs/Setup-Guide.pdf, Part B).
 
@@ -57,7 +61,8 @@ pip install -r requirements.txt
 cp .env.example .env      # BROKER=paper se shuru karo
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-Browser: `http://<server-ip>:8000` (password = `DASHBOARD_PASSWORD`, username kuch bhi).
+Browser: `http://localhost:8000` → login **admin / change-me** (ya `.env` ka `DASHBOARD_USER` / `DASHBOARD_PASSWORD`).
+Login ke baad Settings → Account me password badlo aur 2FA on karo.
 
 **Paper mode** me "Paper mode: price simulate" box se price badal ke poora flow test karo.
 Tests: `python -m pytest -q`
@@ -89,12 +94,6 @@ Laptop band hua to bot band. Isliye ek chhota VPS (AWS/DigitalOcean etc.) lo aur
 - Engine har `POLL_SECONDS` me price check karta hai; bahut tez wick (2 sec ke andar) miss ho sakti hai.
 - Ye trading advice nahi hai; risk aapka hai.
 
-## Aage kya jod sakte hain (roadmap)
-- Broker-side SL/TP (bracket order) taki bot band ho tab bhi exchange par protection rahe
-- Partial booking (50% TP1 par, baaki TP2) aur trailing stoploss / breakeven
-- Daily max-loss limit, ek din me max plans
-- Candle data se auto suggestion (pichhle din ka high/low, ATR based SL) - final decision aapka
-- Price ke liye WebSocket (2 sec polling ki jagah real-time)
-- Login (username+password, 2FA), multi-user
-- Mobile app / PWA, Telegram commands se plan arm/cancel
-- Backtest: pichhle data par is strategy ka result
+## Mobile app (PWA)
+Phone ke Chrome/Safari me dashboard kholo → menu → **Add to Home Screen**. App icon ban jayega.
+(PWA ke liye HTTPS ya `localhost` chahiye: SSH tunnel se `localhost` chalta hai.)

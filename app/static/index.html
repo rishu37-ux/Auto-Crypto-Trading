@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agentic Crypto Dashboard</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f1115">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 </head>
 <body>
 <header>
@@ -15,8 +18,10 @@
     <button data-tab="backtest">Backtest</button>
     <button data-tab="settings">Settings</button>
   </nav>
-  <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span></div>
+  <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span>
+    <span class="pill" id="mePill">…</span> <button class="btn" id="logoutBtn" style="padding:3px 10px">Logout</button></div>
 </header>
+<div class="banner" id="banner" hidden></div>
 
 <!-- ================= TRADE ================= -->
 <main class="tab grid2 on" id="tab-trade">
@@ -221,6 +226,36 @@
       <button class="btn amber" id="paperBtn">Paper mode</button>
     </div>
     <pre class="out" id="connOut" hidden></pre>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Account &amp; security</h2><span id="tfaState" class="muted" style="font-size:12px"></span></div>
+    <label>PURANA PASSWORD</label><input id="pw_old" type="password" autocomplete="current-password">
+    <label>NAYA PASSWORD (8+ characters)</label><input id="pw_new" type="password" autocomplete="new-password">
+    <div class="btns"><button class="btn" id="pwBtn">🔑 Password badlo</button><button class="btn" id="tfaBtn">📱 2FA setup</button></div>
+    <div id="tfaBox" hidden>
+      <ol class="steps" style="margin-top:10px">
+        <li>Phone me Google Authenticator / Authy kholo → "+" → "Enter setup key".</li>
+        <li>Ye key daalo (time based): <code id="tfaSecret"></code> <a id="tfaLink" href="#">(phone par: tap karo)</a></li>
+        <li>App me aaya 6-digit code neeche daalo.</li>
+      </ol>
+      <div class="inline"><input id="tfaCode" inputmode="numeric" maxlength="6" placeholder="123456"><button class="btn green" id="tfaEnable">Enable</button></div>
+    </div>
+    <div class="inline" id="tfaOffRow" hidden style="margin-top:10px"><input id="tfaOffCode" inputmode="numeric" maxlength="6" placeholder="2FA code"><button class="btn danger" id="tfaDisable">2FA off</button></div>
+    <pre class="out" id="accOut" hidden></pre>
+  </div>
+
+  <div class="card admin-only">
+    <div class="card-head"><h2>Users</h2></div>
+    <div class="hint">admin = trade + settings · viewer = sirf dekh sakta hai (jaise family / mentor)</div>
+    <div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>2FA</th><th></th></tr></thead><tbody id="usersT"></tbody></table></div>
+    <div class="row3">
+      <div><label>USERNAME</label><input id="nu_name" autocomplete="off"></div>
+      <div><label>PASSWORD</label><input id="nu_pw" type="password" autocomplete="new-password"></div>
+      <div><label>ROLE</label><select id="nu_role"><option value="viewer">viewer</option><option value="admin">admin</option></select></div>
+    </div>
+    <div class="btns" style="grid-template-columns:1fr"><button class="btn" id="nuBtn">➕ User add karo</button></div>
+    <pre class="out" id="usersOut" hidden></pre>
   </div>
 
   <div class="card">

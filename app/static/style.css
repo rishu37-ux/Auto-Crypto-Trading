@@ -73,3 +73,13 @@ ol.steps { font-size:12.5px; color:var(--muted); padding-left:18px; margin:0 0 6
 .suggest tr.rec td { background:rgba(59,130,246,.08); }
 .suggest ul { margin:6px 0; padding-left:16px; color:var(--muted); }
 .suggest .btn { padding:3px 10px; font-size:12px; }
+.banner { margin:12px 20px 0; padding:10px 14px; border-radius:8px; background:rgba(245,158,11,.12); border:1px solid var(--amber); font-size:13px; }
+body.viewer .admin-only, body.viewer #go, body.viewer #stopAll, body.viewer .small-btn, body.viewer #paperCard,
+body.viewer #saveBtn, body.viewer #testBtn, body.viewer #liveBtn, body.viewer #paperBtn, body.viewer #riskSave,
+body.viewer #riskUnlock, body.viewer #tgSave, body.viewer #tgTest, body.viewer #btRun { display:none !important; }
+@media (max-width: 700px) {
+  header { padding:10px 12px; } header h1 { font-size:16px; }
+  nav { width:100%; overflow-x:auto; } nav button { padding:7px 10px; }
+  .grid2, .grid1, .settings { padding:12px; }
+  .row3 { grid-template-columns:1fr 1fr; }
+}

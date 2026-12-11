@@ -2,19 +2,19 @@
 
 Run:  uvicorn app.main:app --host 0.0.0.0 --port 8000
 """
+import base64
 import logging
 import os
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from .analysis import suggest
+from .auth import UserStore
 from .backtest import parse_csv, run_backtest
 from .broker_config import BrokerConfig
 from .brokers.paper import PaperBroker
@@ -59,6 +59,10 @@ engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2"))
 stream = PriceStream(config.values)
 engine.attach_stream(stream)
 commander = TelegramCommander(config.values, engine)
+users = UserStore(memory)
+users.ensure_admin(os.getenv("DASHBOARD_USER", "admin"), os.getenv("DASHBOARD_PASSWORD") or "change-me")
+STATIC = Path(__file__).parent / "static"
+QUIET_PATHS = ("/api/paper/price", "/api/backtest")  # audit log me noise nahi
 WS_FIELDS = ("ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key")
 
 
@@ -75,13 +79,39 @@ async def lifespan(_app):
 
 app = FastAPI(title="Agentic Crypto Dashboard", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-security = HTTPBasic()
 
 
-def auth(creds: HTTPBasicCredentials = Depends(security)):
-    pw = os.getenv("DASHBOARD_PASSWORD", "")
-    if pw and not secrets.compare_digest(creds.password.encode(), pw.encode()):
-        raise HTTPException(401, "Wrong password", headers={"WWW-Authenticate": "Basic"})
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def current_user(request: Request) -> dict | None:
+    u = users.session_user(request.cookies.get("session", ""))
+    if u:
+        return u
+    h = request.headers.get("authorization", "")
+    if h.lower().startswith("basic "):  # scripts / curl ke liye (sirf bina 2FA wale users)
+        try:
+            name, pw = base64.b64decode(h[6:]).decode().split(":", 1)
+            return users.authenticate(name, pw, key=_client(request))
+        except LookupError:
+            raise HTTPException(401, "Is user par 2FA hai: dashboard se login karo")
+        except (PermissionError, ValueError):
+            raise HTTPException(401, "Login galat")
+    return None
+
+
+def auth(request: Request) -> dict:
+    """Har API ke liye: login zaroori; GET sab roles, baaki (POST) sirf admin."""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "Login karo")
+    if request.method != "GET" and u["role"] != "admin":
+        raise HTTPException(403, "Viewer account sirf dekh sakta hai")
+    request.state.user = u
+    if request.method != "GET" and request.url.path not in QUIET_PATHS:
+        memory.remember("AuditLog", f"{u['username']}: {request.method} {request.url.path}", "allowed")
+    return u
 
 
 class PlanIn(BaseModel):
@@ -104,9 +134,149 @@ class PriceIn(BaseModel):
     price: float
 
 
-@app.get("/", dependencies=[Depends(auth)])
-def index():
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+@app.get("/")
+def index(request: Request):
+    if not current_user(request):
+        return RedirectResponse("/login", 303)
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(STATIC / "login.html")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    # root se serve, taki poore app par scope ho
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+    otp: str = ""
+
+
+@app.post("/api/login")
+def login(body: LoginIn, request: Request, response: Response):
+    try:
+        u = users.authenticate(body.username, body.password, body.otp, key=_client(request))
+    except LookupError as e:
+        raise HTTPException(401, {"need_otp": True, "message": str(e)})
+    except PermissionError as e:
+        memory.remember("AuditLog", f"Login fail: {body.username[:32]} ({_client(request)})", "denied")
+        raise HTTPException(401, str(e))
+    token = users.new_session(u["id"])
+    response.set_cookie("session", token, max_age=7 * 86400, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    memory.remember("AuditLog", f"Login: {u['username']} ({_client(request)})", "ok")
+    return users.public(u)
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    users.end_session(request.cookies.get("session", ""))
+    response.delete_cookie("session")
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(u: dict = Depends(auth)):
+    return {**users.public(u), "default_password": users._pw_ok(u, "change-me")}
+
+
+class PasswordIn(BaseModel):
+    old: str
+    new: str
+
+
+@app.post("/api/me/password")
+def change_password(body: PasswordIn, request: Request):
+    u = current_user(request)  # viewer bhi apna password badal sake
+    if not u:
+        raise HTTPException(401, "Login karo")
+    try:
+        users.set_password(u["id"], body.new, body.old)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "message": "Password badla. Dobara login karo."}
+
+
+class OtpIn(BaseModel):
+    otp: str = ""
+
+
+def _self_user(request: Request) -> dict:
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "Login karo")
+    return u
+
+
+@app.post("/api/2fa/setup")
+def twofa_setup(request: Request):
+    u = _self_user(request)
+    if u["totp_enabled"]:
+        raise HTTPException(400, "2FA pehle se ON hai")
+    return users.start_2fa(u["id"])
+
+
+@app.post("/api/2fa/enable")
+def twofa_enable(body: OtpIn, request: Request):
+    u = _self_user(request)
+    try:
+        users.enable_2fa(u["id"], body.otp)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    memory.remember("AuditLog", f"{u['username']}: 2FA ON", "ok")
+    return {"ok": True}
+
+
+@app.post("/api/2fa/disable")
+def twofa_disable(body: OtpIn, request: Request):
+    u = _self_user(request)
+    try:
+        users.disable_2fa(u["id"], body.otp)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    memory.remember("AuditLog", f"{u['username']}: 2FA OFF", "ok")
+    return {"ok": True}
+
+
+class UserIn(BaseModel):
+    username: str
+    password: str
+    role: str = "viewer"
+
+
+@app.get("/api/users")
+def list_users(u: dict = Depends(auth)):
+    if u["role"] != "admin":
+        raise HTTPException(403, "Sirf admin")
+    return users.list()
+
+
+@app.post("/api/users")
+def add_user(body: UserIn, u: dict = Depends(auth)):
+    try:
+        return users.create(body.username, body.password, body.role)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/users/{uid}/delete")
+def delete_user(uid: int, u: dict = Depends(auth)):
+    try:
+        users.delete(uid, u["id"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
 
 
 class ConfigIn(BaseModel):

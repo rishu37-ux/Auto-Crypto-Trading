@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login · Agentic Crypto Dashboard</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f1115">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .login { max-width:360px; margin:12vh auto 0; padding:0 16px; }
+  .login h1 { font-size:20px; text-align:center; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="login">
+  <h1>🧠 Agentic Crypto Dashboard</h1>
+  <form class="card" id="f">
+    <label>USERNAME</label><input id="u" autocomplete="username" autofocus required>
+    <label>PASSWORD</label><input id="p" type="password" autocomplete="current-password" required>
+    <div id="otpRow" hidden>
+      <label>2FA CODE (Authenticator app)</label><input id="o" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    </div>
+    <button class="btn primary" type="submit">Login</button>
+    <div class="err" id="err"></div>
+  </form>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+$("f").onsubmit = async e => {
+  e.preventDefault(); $("err").textContent = "";
+  const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: $("u").value, password: $("p").value, otp: $("o").value }) });
+  if (r.ok) { location.href = "/"; return; }
+  const j = await r.json().catch(() => ({}));
+  if (j.detail && j.detail.need_otp) { $("otpRow").hidden = false; $("o").focus(); $("err").textContent = j.detail.message; return; }
+  $("err").textContent = typeof j.detail === "string" ? j.detail : "Login fail";
+};
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+</script>
+</body>
+</html>
