@@ -1,0 +1,72 @@
+"""Broker connection settings - dashboard se save hote hain (data/broker_config.json).
+
+.env ki values default hain; dashboard se save ki gayi values unhe override karti hain.
+API secret kabhi bhi API response me wapas nahi bheja jata (masked).
+"""
+import json
+import os
+from pathlib import Path
+
+FIELDS = {
+    # name: (env var, default)
+    "mode": ("BROKER", "paper"),                       # paper | shark
+    "api_key": ("SHARK_API_KEY", ""),
+    "api_secret": ("SHARK_API_SECRET", ""),
+    "base_url": ("SHARK_BASE_URL", "https://api.sharkexchange.in"),
+    "market": ("SHARK_MARKET", "futures"),             # spot | futures
+    "ticker_path": ("SHARK_TICKER_PATH", "/api/v1/market/ticker"),
+    "order_path": ("SHARK_ORDER_PATH", "/api/v1/orders"),
+    "balance_path": ("SHARK_BALANCE_PATH", "/api/v1/wallet/balance"),
+    "key_header": ("SHARK_KEY_HEADER", "api-key"),
+    "sign_header": ("SHARK_SIGN_HEADER", "signature"),
+    "ts_header": ("SHARK_TS_HEADER", "timestamp"),
+    # body       = HMAC(secret, json_body)
+    # ts_body    = HMAC(secret, timestamp + json_body)
+    # ts_method_path_body = HMAC(secret, timestamp + METHOD + path + body)
+    "sign_mode": ("SHARK_SIGN_MODE", "body"),
+    "leverage": ("SHARK_LEVERAGE", "1"),
+}
+SECRET_FIELDS = ("api_key", "api_secret")
+SIGN_MODES = ("body", "ts_body", "ts_method_path_body")
+
+
+class BrokerConfig:
+    def __init__(self, path: str):
+        self.path = Path(path)
+        self.values = {k: os.getenv(env, default) for k, (env, default) in FIELDS.items()}
+        if self.path.exists():
+            saved = json.loads(self.path.read_text() or "{}")
+            self.values.update({k: v for k, v in saved.items() if k in FIELDS})
+
+    def get(self, key: str) -> str:
+        return str(self.values.get(key, ""))
+
+    def update(self, data: dict) -> None:
+        for k, v in data.items():
+            if k not in FIELDS or v is None:
+                continue
+            v = str(v).strip()
+            if k in SECRET_FIELDS and (v == "" or "•" in v):
+                continue  # khaali / masked value = purani value rakho
+            self.values[k] = v
+        if self.values["sign_mode"] not in SIGN_MODES:
+            raise ValueError(f"sign_mode {SIGN_MODES} me se hona chahiye")
+        if self.values["mode"] not in ("paper", "shark"):
+            raise ValueError("mode paper ya shark hona chahiye")
+        self.save()
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.values, indent=2))
+        try:
+            os.chmod(self.path, 0o600)  # sirf owner padh sake
+        except OSError:
+            pass
+
+    def masked(self) -> dict:
+        out = dict(self.values)
+        for k in SECRET_FIELDS:
+            v = out.get(k, "")
+            out[k] = (v[:4] + "•" * 8) if v else ""
+        out["has_credentials"] = bool(self.values["api_key"] and self.values["api_secret"])
+        return out

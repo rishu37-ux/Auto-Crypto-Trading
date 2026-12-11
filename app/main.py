@@ -13,7 +13,9 @@ from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
+from .broker_config import BrokerConfig
 from .brokers.paper import PaperBroker
+from .brokers.shark import SharkBroker
 from .engine import Engine
 from .memory import BrainMemory
 
@@ -31,12 +33,20 @@ _load_env()
 logging.basicConfig(level=logging.INFO)
 
 memory = BrainMemory(os.getenv("DB_PATH", "data/brain_memory.db"))
-if os.getenv("BROKER", "paper").lower() == "shark":
-    from .brokers.shark import SharkBroker
-    broker = SharkBroker()
-else:
-    broker = PaperBroker()
-engine = Engine(memory, broker, float(os.getenv("POLL_SECONDS", "2")))
+config = BrokerConfig(os.getenv("BROKER_CONFIG_PATH", "data/broker_config.json"))
+paper = PaperBroker()
+
+
+def _initial_broker():
+    if config.get("mode") == "shark":
+        try:
+            return SharkBroker(config.values)
+        except Exception as e:
+            memory.remember("Engine", "Shark connect failed at startup", f"Paper mode me start: {e}")
+    return paper
+
+
+engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")))
 
 
 @asynccontextmanager
@@ -76,13 +86,82 @@ def index():
     return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
+class ConfigIn(BaseModel):
+    api_key: str | None = None
+    api_secret: str | None = None
+    base_url: str | None = None
+    market: str | None = None
+    ticker_path: str | None = None
+    order_path: str | None = None
+    balance_path: str | None = None
+    key_header: str | None = None
+    sign_header: str | None = None
+    ts_header: str | None = None
+    sign_mode: str | None = None
+    leverage: str | None = None
+
+
+class ModeIn(BaseModel):
+    mode: str  # paper | shark
+
+
+@app.get("/api/broker/config", dependencies=[Depends(auth)])
+def get_config():
+    return {**config.masked(), "active": engine.broker.name}
+
+
+@app.post("/api/broker/config", dependencies=[Depends(auth)])
+def save_config(c: ConfigIn):
+    try:
+        config.update(c.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    memory.remember("Engine", "Shark connection settings saved", "Saved (secret masked)")
+    return {**config.masked(), "active": engine.broker.name}
+
+
+@app.post("/api/broker/test", dependencies=[Depends(auth)])
+async def test_connection(symbol: str = "BTCUSDT"):
+    try:
+        b = SharkBroker(config.values)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    try:
+        res = await b.test_connection(symbol.upper())
+    finally:
+        await b.close()
+    memory.remember("Engine", "Shark test connection",
+                    f"public={'OK' if res['public_ok'] else 'FAIL'}, private={'OK' if res['private_ok'] else 'FAIL'}")
+    return res
+
+
+@app.post("/api/broker/mode", dependencies=[Depends(auth)])
+async def set_mode(m: ModeIn):
+    if m.mode not in ("paper", "shark"):
+        raise HTTPException(400, "mode paper ya shark")
+    try:
+        new = SharkBroker(config.values) if m.mode == "shark" else paper
+        if new is not paper:  # LIVE tabhi jab price + account dono API chal rahe ho
+            res = await new.test_connection()
+            if not (res["public_ok"] and res["private_ok"]):
+                await new.close()
+                raise ValueError("Connection test fail, LIVE nahi kiya: "
+                                 + (res.get("public_error") or res.get("private_error") or ""))
+        if new is not engine.broker:
+            await engine.set_broker(new)
+        config.update({"mode": m.mode})
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e))
+    return {"active": engine.broker.name}
+
+
 @app.get("/api/state", dependencies=[Depends(auth)])
 def state():
     plans = memory.all_plans()
     for p in plans:
         p["trades"] = memory.trades_for(p["id"])
     return {
-        "broker": broker.name,
+        "broker": engine.broker.name,
         "ltp": engine.last_ltp,
         "plans": plans,
         "brain_log": memory.recall(limit=100),
@@ -108,8 +187,8 @@ async def cancel_plan(plan_id: int):
 
 @app.post("/api/paper/price", dependencies=[Depends(auth)])
 async def set_paper_price(p: PriceIn):
-    if not isinstance(broker, PaperBroker):
+    if engine.broker is not paper:
         raise HTTPException(400, "Sirf paper mode me")
-    broker.set_price(p.symbol, p.price)
+    paper.set_price(p.symbol, p.price)
     await engine.tick()
     return {"ok": True}

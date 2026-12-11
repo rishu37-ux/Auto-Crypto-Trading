@@ -61,6 +61,18 @@ class Engine:
                             + (" + position square-off" if trade and square_off else ""), plan_id)
             return self.m.get_plan(plan_id)
 
+    async def set_broker(self, broker: Broker) -> None:
+        """Paper <-> Shark switch. Chalte plan ke beech broker badalna khatarnak hai, isliye mana."""
+        async with self._lock:
+            if self.m.active_plans():
+                raise ValueError("Pehle sab active plans close/cancel karo, phir broker badlo")
+            old = self.broker
+            self.broker = broker
+            self.last_ltp.clear()
+            self.m.remember("Engine", f"Broker switch {old.name} -> {broker.name}", "Connected")
+            if hasattr(old, "close"):
+                await old.close()
+
     def start(self):
         if not self._task:
             self._task = asyncio.create_task(self._run())

@@ -45,12 +45,17 @@ Browser: `http://<server-ip>:8000` (password = `DASHBOARD_PASSWORD`, username ku
 **Paper mode** me "Paper mode: price simulate" box se price badal ke poora flow test karo.
 Tests: `python -m pytest -q`
 
-## Live (Shark Exchange)
-1. Shark Exchange me API key + secret banao (sirf trade permission, withdrawal OFF).
-2. `.env` me `BROKER=shark`, `SHARK_API_KEY`, `SHARK_API_SECRET` bharo.
-3. ⚠️ `app/brokers/shark.py` ke endpoint paths / signature ko Shark Exchange ke official API docs
-   se match karo (`.env` me `SHARK_BASE_URL`, `SHARK_TICKER_PATH`, `SHARK_ORDER_PATH`,
-   `SHARK_KEY_HEADER`, `SHARK_SIGN_HEADER`). Pehle bahut chhoti quantity se test karo.
+## Live (Shark Exchange) – dashboard se connect
+Poori step-by-step guide (Windows test, VPS deploy, Shark connect): **[docs/Setup-Guide.pdf](docs/Setup-Guide.pdf)**
+
+1. Shark Exchange > Profile > **API Management** me key banao (Trade ON, **withdrawal OFF**, IP whitelist me VPS IP).
+2. Dashboard ke **Shark Exchange connection** panel me API key/secret daalo, Market (Futures/Spot) chuno, **Save**.
+3. **Advanced API settings** (base URL, paths, header names, signing) Shark ke official API docs se milao.
+4. **Test connection**: price API + account API check (koi order nahi lagta).
+5. **Go LIVE**: tabhi hota hai jab test pass ho aur koi plan active na ho. Wapas jaane ke liye **Paper mode**.
+
+Settings `data/broker_config.json` me save hoti hain (sirf owner padh sakta hai); secret dashboard par kabhi wapas nahi dikhta.
+Pehle bahut chhoti quantity se test karo.
 
 ## 24x7
 Laptop band hua to bot band. Isliye ek chhota VPS (AWS/DigitalOcean etc.) lo aur
