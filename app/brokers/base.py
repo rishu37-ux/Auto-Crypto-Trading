@@ -6,11 +6,20 @@ from dataclasses import dataclass
 ORDER_KINDS = ("MARKET", "LIMIT", "STOP_MARKET", "STOP_LIMIT", "TAKE_PROFIT")
 
 
+class OrderUnknown(RuntimeError):
+    """Order bheja gaya par jawab nahi aaya (timeout / 5xx): exchange par laga ya nahi, pata nahi.
+    Engine dobara order NAHI bhejta; client order id se dhoondh kar pakka karta hai."""
+
+    def __init__(self, msg: str, client_id: str | None = None):
+        super().__init__(msg)
+        self.client_id = client_id
+
+
 @dataclass
 class OrderResult:
     order_id: str
     avg_price: float | None
-    status: str = "FILLED"   # FILLED | OPEN
+    status: str = "FILLED"   # FILLED | OPEN | CANCELLED (sirf find_order me)
 
 
 @dataclass
@@ -35,9 +44,11 @@ class Broker(ABC):
         """side: BUY | SELL"""
 
     async def place_order(self, symbol: str, side: str, quantity: float, kind: str, price: float | None = None,
-                          stop_price: float | None = None, reduce_only: bool = False) -> OrderResult:
+                          stop_price: float | None = None, reduce_only: bool = False,
+                          client_id: str | None = None) -> OrderResult:
         """kind: MARKET | LIMIT (price) | STOP_MARKET (stop_price) | STOP_LIMIT (stop_price + price) |
-        TAKE_PROFIT (stop_price). reduce_only=True = sirf position band kare."""
+        TAKE_PROFIT (stop_price). reduce_only=True = sirf position band kare.
+        client_id = hamara apna order id (duplicate se bachav)."""
         if kind == "MARKET":
             return await self.market_order(symbol, side, quantity)
         raise NotImplementedError(f"{self.name} broker {kind} order nahi rakhta")
@@ -53,6 +64,18 @@ class Broker(ABC):
         raise NotImplementedError
 
     async def cancel_order(self, symbol: str, order_id: str) -> None:
+        raise NotImplementedError
+
+    async def find_order(self, symbol: str, client_id: str) -> OrderResult | None:
+        """Client order id se order dhoondho. None = exchange par hai hi nahi."""
+        raise NotImplementedError
+
+    async def positions(self) -> dict[str, float]:
+        """Exchange ki open positions {SYMBOL: signed qty (+long / -short)}. Reconcile ke liye."""
+        raise NotImplementedError
+
+    async def symbol_rules(self) -> dict[str, dict]:
+        """{SYMBOL: {qty_step, price_tick, min_qty, min_notional}} exchange se."""
         raise NotImplementedError
 
     # ---- candles (optional) ----

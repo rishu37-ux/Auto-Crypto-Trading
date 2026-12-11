@@ -24,6 +24,10 @@ aur **stoploss hit hone par order repeat** (max 3 trades).
   har plan me alag bhi). Limit na bhare to timeout ke baad market fallback (max slippage ke andar);
   stop-market / stop-limit entry pehle se exchange par. SL stop-market, TP limit ya take-profit. Har order ka
   fill % aur slippage report, aur usi data se sifarish ki kaunsa type behtar.
+- **Safety & ops (production):** PrecisionBrain (qty step / price tick / min qty / min notional),
+  GuardAgent (client order id: timeout par double order nahi), Shark rate limit + 429 retry,
+  ReconcileBrain (start + har 5 min exchange positions / SL milan), roz database backup, heartbeat
+  (healthchecks.io) + bina login `/healthz`.
 - **Adaptive learning (🧠 Learning tab):** JournalBrain har trade ka context likhta hai, LearningBrain
   galtiyan / achhe patterns dhoondhta hai (sirf kaafi trades aur statistically pakka fark ho tab),
   CoachBrain naye plan se pehle sabak dikhata hai, ReviewBrain roz 5:30 IST review, TunerBrain
@@ -75,7 +79,8 @@ pip install -r requirements.txt
 cp .env.example .env      # BROKER=paper se shuru karo
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-Browser: `http://localhost:8000` → login **admin / change-me** (ya `.env` ka `DASHBOARD_USER` / `DASHBOARD_PASSWORD`).
+Browser: `http://localhost:8000` (**`0.0.0.0` browser me nahi khulta**: wo sirf server ki setting hai;
+Codespaces me PORTS tab wala `https://...-8000.app.github.dev` link) → login **admin / change-me** (ya `.env` ka `DASHBOARD_USER` / `DASHBOARD_PASSWORD`).
 Login ke baad Settings → Account me password badlo aur 2FA on karo.
 
 **Paper mode** me "Paper mode: price simulate" box se price badal ke poora flow test karo.

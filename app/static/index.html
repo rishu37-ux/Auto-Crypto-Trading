@@ -326,6 +326,14 @@
         <div><label>CANCEL PATH</label><input id="c_cancel_path"></div>
       </div>
       <label>CANDLES PATH</label><input id="c_candles_path">
+      <div class="row2">
+        <div><label>POSITIONS PATH (reconcile)</label><input id="c_positions_path" placeholder="khaali = off"></div>
+        <div><label>MARKETS PATH (symbol rules)</label><input id="c_markets_path" placeholder="khaali = off"></div>
+      </div>
+      <div class="row2">
+        <div><label>CLIENT ORDER ID FIELD</label><input id="c_client_id_field" placeholder="clientOrderId"></div>
+        <div><label>MAX REQUESTS / SEC</label><input id="c_rate_limit_per_sec" type="number" step="0.5" min="0.2"></div>
+      </div>
       <label>WEBSOCKET URL (real-time price, khaali = 2 sec polling)</label><input id="c_ws_url" placeholder="wss://...">
       <label>WEBSOCKET SUBSCRIBE MESSAGE ({symbol} ki jagah symbol aayega)</label><input id="c_ws_subscribe">
       <div class="row2">
@@ -419,6 +427,61 @@
     <div id="exAdvice"></div>
     <div class="table-wrap"><table><thead><tr><th>Kaam</th><th>Type</th><th>Orders</th><th>Fill %</th><th>Slip %</th><th>Wait</th></tr></thead>
       <tbody id="exStats"></tbody></table></div>
+  </div>
+
+  <div class="card" id="opsCard">
+    <div class="card-head"><h2>Safety &amp; ops</h2><span id="opsState" class="muted" style="font-size:12px"></span></div>
+    <div class="tiles" id="opsTiles"></div>
+
+    <h3 class="sub">Symbol rules (PrecisionBrain)</h3>
+    <div class="hint">Har order se pehle qty <b>step par neeche</b> aur price <b>tick par</b> round hota hai;
+      min qty / min order value se kam plan banne hi nahi deta. Shark ke rules unke app / docs me milenge.</div>
+    <label>RULES (JSON, khaali = exchange se laye gaye / koi nahi)</label>
+    <textarea id="c_symbol_rules" rows="3" spellcheck="false"
+      placeholder='{"BTCUSDT": {"qty_step": 0.0001, "price_tick": 0.1, "min_qty": 0.0001, "min_notional": 5}}'></textarea>
+    <div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Qty step</th><th>Price tick</th><th>Min qty</th><th>Min value</th></tr></thead>
+      <tbody id="opsRules"></tbody></table></div>
+
+    <h3 class="sub">Double order se bachav (GuardAgent)</h3>
+    <div class="hint">Har order par apna client order id. Order bheja aur jawab nahi aaya (timeout / 5xx) to bot
+      <b>dobara nahi bhejta</b>: id se exchange par dhoondhta hai. Itne sec tak na mile to "laga hi nahi" maan leta hai.</div>
+    <div class="row2">
+      <div><label>DHOONDHNE KA SAMAY (sec)</label><input id="c_guard_wait_sec" type="number" min="5" max="600"></div>
+      <div><label>RECONCILE HAR (min, 0 = off)</label><input id="c_reconcile_min" type="number" min="0"></div>
+    </div>
+    <div id="opsPending"></div>
+
+    <h3 class="sub">Reconcile (ReconcileBrain)</h3>
+    <div class="hint">Start par aur har N minute: bot ke open trades vs exchange ki positions, aur exchange par SL
+      order zinda hai ya nahi. Farq mile to Telegram alert. Position khud nahi chhedta; gayab SL dobara lagata hai.</div>
+    <pre class="out" id="opsRec" hidden></pre>
+
+    <h3 class="sub">Daily backup (BackupAgent)</h3>
+    <div class="row2">
+      <div><label>KITNE DIN RAKHNE</label><input id="c_backup_keep" type="number" min="1" max="365"></div>
+      <div><label>&nbsp;</label><span class="muted" id="opsBkDir" style="font-size:12px"></span></div>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>Backup</th><th>Size</th><th></th></tr></thead><tbody id="opsBackups"></tbody></table></div>
+
+    <h3 class="sub">Heartbeat (VPS mare to alert)</h3>
+    <ol class="steps">
+      <li><b>healthchecks.io</b> par free account → "Add check" → period 1 min, grace 3 min → ping URL copy.</li>
+      <li>Neeche daalo, Save. Bot har minute ping karega. Ping band = bot / VPS mar gaya → healthchecks aapko
+        email / Telegram karega (bot khud nahi kar sakta, kyunki wo mar chuka hai).</li>
+      <li>Ya Uptime Kuma / UptimeRobot se <code>https://aapka-domain/healthz</code> check karo (bina login, sirf ok).</li>
+    </ol>
+    <div class="row2">
+      <div><label>HEARTBEAT URL</label><input id="c_heartbeat_url" autocomplete="off" placeholder="https://hc-ping.com/..."></div>
+      <div><label>HAR KITNE SEC</label><input id="c_heartbeat_sec" type="number" min="10"></div>
+    </div>
+    <div class="btns">
+      <button class="btn" id="opsSave">Save</button>
+      <button class="btn" id="opsFetch">Exchange se rules lao</button>
+      <button class="btn" id="opsReconcile">Abhi reconcile</button>
+      <button class="btn" id="opsBackup">Abhi backup</button>
+      <button class="btn" id="opsHb">Heartbeat test</button>
+    </div>
+    <pre class="out" id="opsOut" hidden></pre>
   </div>
 
   <div class="card">

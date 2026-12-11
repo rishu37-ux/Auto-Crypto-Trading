@@ -227,3 +227,17 @@ body.viewer #lnSave, body.viewer #lnRelearn, body.viewer #exSave { display:none 
 }
 ::-webkit-scrollbar { width:9px; height:9px; } ::-webkit-scrollbar-thumb { background:rgba(212,175,55,.18); border-radius:9px; }
 ::-webkit-scrollbar-track { background:transparent; }
+
+/* ---------- Safety & ops ---------- */
+textarea { width:100%; padding:10px 12px; background:#0e0809; border:1px solid var(--line); border-radius:8px; color:var(--text);
+  font:12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize:vertical; }
+textarea:focus { outline:none; border-color:var(--gold); box-shadow:0 0 0 3px rgba(212,175,55,.14); }
+h3.sub { font:600 15px var(--serif); color:var(--gold-soft); letter-spacing:.04em; margin:22px 0 4px;
+  padding-top:14px; border-top:1px solid var(--line); }
+#opsTiles { grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+#opsTiles .tile { padding:11px 13px; }
+#opsTiles .v { font:600 14px/1.3 var(--sans); }
+.dot.warn { background:var(--amber); box-shadow:0 0 8px rgba(242,169,59,.6); }
+.dot.bad { background:var(--red); box-shadow:0 0 8px rgba(255,93,108,.7); }
+.btn.sm { padding:4px 10px; font-size:11.5px; text-decoration:none; display:inline-block; }
+#opsCard .btns { grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); }

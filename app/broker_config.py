@@ -40,6 +40,12 @@ FIELDS = {
     "order_status_path": ("SHARK_ORDER_STATUS_PATH", "/api/v1/orders/status"),
     "cancel_path": ("SHARK_CANCEL_PATH", "/api/v1/orders/cancel"),
     "candles_path": ("SHARK_CANDLES_PATH", "/api/v1/market/candles"),
+    # Duplicate order se bachav: har order par hamara apna id (khaali = exchange support nahi karta)
+    "client_id_field": ("SHARK_CLIENT_ID_FIELD", "clientOrderId"),
+    # Reconcile (exchange positions) aur symbol rules ke paths - Shark docs se bharo (khaali = off)
+    "positions_path": ("SHARK_POSITIONS_PATH", ""),
+    "markets_path": ("SHARK_MARKETS_PATH", ""),
+    "rate_limit_per_sec": ("SHARK_RATE_LIMIT_PER_SEC", "8"),   # Shark ko max itni requests / sec
     # Real-time price (WebSocket). Khaali = REST polling
     "ws_url": ("SHARK_WS_URL", ""),
     "ws_subscribe": ("SHARK_WS_SUBSCRIBE", '{"type":"subscribe","channel":"ticker","symbol":"{symbol}"}'),
@@ -66,8 +72,15 @@ FIELDS = {
     "suggest_rr": ("SUGGEST_RR", "2"),
     "suggest_atr_mult": ("SUGGEST_ATR_MULT", "1"),
     "default_valid_hours": ("DEFAULT_VALID_HOURS", "24"),
+    # Safety & ops
+    "symbol_rules": ("SYMBOL_RULES", ""),            # JSON: {"BTCUSDT": {"qty_step":0.0001,"price_tick":0.1,...}}
+    "guard_wait_sec": ("GUARD_WAIT_SEC", "30"),      # unknown order ko itne sec dhoondho, phir "nahi laga"
+    "reconcile_min": ("RECONCILE_MIN", "5"),         # har itne minute exchange se milan (0 = off)
+    "backup_keep": ("BACKUP_KEEP", "14"),            # kitne din ke daily backup rakhne
+    "heartbeat_url": ("HEARTBEAT_URL", ""),          # healthchecks.io / Uptime Kuma push URL
+    "heartbeat_sec": ("HEARTBEAT_SEC", "60"),
 }
-SECRET_FIELDS = ("api_key", "api_secret", "telegram_token")
+SECRET_FIELDS = ("api_key", "api_secret", "telegram_token", "heartbeat_url")
 SIGN_MODES = ("body", "ts_body", "ts_method_path_body")
 
 
@@ -122,6 +135,23 @@ class BrokerConfig:
                 raise ValueError(f"{k} number hona chahiye")
             if not lo <= v <= hi:
                 raise ValueError(f"{k} {lo}-{hi} ke beech")
+        for k, lo, hi in (("rate_limit_per_sec", 0.2, 100), ("guard_wait_sec", 5, 600), ("reconcile_min", 0, 1440),
+                          ("backup_keep", 1, 365), ("heartbeat_sec", 10, 3600)):
+            try:
+                v = float(self.values[k])
+            except ValueError:
+                raise ValueError(f"{k} number hona chahiye")
+            if not lo <= v <= hi:
+                raise ValueError(f"{k} {lo}-{hi} ke beech")
+        url = self.values["heartbeat_url"]
+        if url and not url.startswith(("https://", "http://")):
+            raise ValueError("heartbeat_url http(s):// se shuru hona chahiye")
+        from .precision import parse_rules
+        try:
+            rules = parse_rules(self.values["symbol_rules"])
+        except (ValueError, TypeError) as e:
+            raise ValueError(f"symbol_rules: {e}")
+        self.values["symbol_rules"] = json.dumps(rules) if rules else ""
         if self.values["mode"] not in ("paper", "shark"):
             raise ValueError("mode paper ya shark hona chahiye")
         self.save()
@@ -140,5 +170,6 @@ class BrokerConfig:
             v = out.get(k, "")
             out[k] = (v[:4] + "•" * 8) if v else ""
         out["has_credentials"] = bool(self.values["api_key"] and self.values["api_secret"])
+        out["has_heartbeat"] = bool(self.values["heartbeat_url"])
         out["has_telegram"] = bool(self.values["telegram_token"] and self.values["telegram_chat_id"])
         return out

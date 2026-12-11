@@ -15,9 +15,10 @@ import logging
 import time
 
 from .brains import EntryBrain, ExitBrain, InputBrain, RepeatBrain, TrailBrain
-from .brokers.base import Broker
+from .brokers.base import Broker, OrderResult, OrderUnknown
 from .execution import ENTRY_TYPES, ExecutionBrain, limit_price, slippage_pct
 from .memory import BrainMemory
+from .precision import PrecisionBrain
 
 log = logging.getLogger("engine")
 
@@ -41,6 +42,7 @@ class Engine:
         self.repeat_brain = RepeatBrain(memory)
         self.trail_brain = TrailBrain()
         self.execb = ExecutionBrain(memory, self.settings)
+        self.prec = PrecisionBrain(memory, self.settings)
         self.last_ltp: dict[str, float] = {}
         self.stream = None           # optional PriceStream (WebSocket)
         self.learner = None          # optional LearningSystem (adaptive brains)
@@ -67,6 +69,11 @@ class Engine:
         d = self.input_brain.think(symbol, side, entry, stoploss, target, quantity, max_trades)
         if d.action != "ACCEPT":
             raise ValueError(d.reason)
+        if tp1:
+            tp1_pct = tp1_pct or 50
+        chk = self.prec.check_plan(symbol, side, entry, stoploss, target, quantity, tp1, tp1_pct)
+        entry, stoploss, target, quantity, tp1 = (chk["entry"], chk["stoploss"], chk["target"], chk["quantity"],
+                                                  chk["tp1"])
         ltp = await self._price(symbol)
         if valid_hours is not None and valid_hours <= 0:
             raise ValueError("valid_hours 0 se zyada hona chahiye")
@@ -90,6 +97,9 @@ class Engine:
         self.m.update_plan(plan_id, breakeven_r=breakeven_r or None, trail_r=trail_r or None,
                            tp1=tp1 or None, tp1_pct=tp1_pct if tp1 else None, context=json.dumps(context),
                            order_type=order_type or None)
+        if chk["notes"]:
+            self.m.remember("PrecisionBrain", f"Plan #{plan_id} exchange ke niyam par",
+                            "; ".join(chk["notes"]), plan_id)
         if coach and coach.get("messages"):
             self.m.remember("CoachBrain", f"Plan #{plan_id} se pehle purane sabak",
                             " | ".join(m["text"] for m in coach["messages"])[:900], plan_id)
@@ -192,7 +202,10 @@ class Engine:
         self.m.kv_set("loss_lock_day", r["day"])
         plans = self.m.active_plans()
         for p in plans:
-            await self._cancel(p["id"], True, "Daily loss limit hit")
+            try:
+                await self._cancel(p["id"], True, "Daily loss limit hit")
+            except ValueError as e:
+                self.m.remember("RiskBrain", f"Plan #{p['id']} abhi band nahi hua", str(e), p["id"])
         self.m.remember("RiskBrain", f"Aaj ka PnL {r['today_pnl']:.4f}, limit -{r['daily_max_loss']}",
                         f"LOCK: {len(plans)} plan band, aaj naye plans block")
         await self._notify(f"🛑 Daily loss limit hit: aaj PnL {r['today_pnl']:.4f} (limit -{r['daily_max_loss']})\n"
@@ -211,7 +224,10 @@ class Engine:
         async with self._lock:
             plans = self.m.active_plans()
             for p in plans:
-                await self._cancel(p["id"], True, "STOP ALL (kill switch)")
+                try:
+                    await self._cancel(p["id"], True, "STOP ALL (kill switch)")
+                except ValueError as e:  # ek plan atka to baaki band karte raho
+                    self.m.remember("Engine", f"STOP ALL: plan #{p['id']} abhi band nahi hua", str(e), p["id"])
             return len(plans)
 
     async def _cancel(self, plan_id: int, square_off: bool, reason: str) -> dict:
@@ -227,7 +243,12 @@ class Engine:
             await self._cancel_protective(plan, trade)
         if trade and square_off:
             qty = trade["qty_open"] if trade.get("qty_open") is not None else plan["quantity"]
-            res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), qty)
+            try:
+                res = await self._order(plan, "square", opposite(plan["side"]), qty, "MARKET", reduce_only=True,
+                                        trade_id=trade["id"], reason=reason)
+            except OrderUnknown:
+                raise ValueError("Square-off order ka jawab nahi aaya. GuardAgent exchange se pakka kar raha hai: "
+                                 "dobara order NAHI bheja (double se bachav). Thodi der me dekho.")
             self.m.close_trade(trade["id"], res.order_id, res.avg_price, "CANCELLED",
                                (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], res.avg_price, qty))
             await self._learn_from(plan_id, trade["id"])
@@ -314,7 +335,10 @@ class Engine:
                     await self._process(plan, ltp)
                     self._last_error.pop(plan["id"], None)
                 except Exception as e:
-                    log.exception("plan %s failed", plan["id"])
+                    if isinstance(e, OrderUnknown):
+                        log.warning("plan %s: order unknown, GuardAgent will verify: %s", plan["id"], e)
+                    else:
+                        log.exception("plan %s failed", plan["id"])
                     msg = str(e)
                     if self._last_error.get(plan["id"]) != msg:  # same error baar baar log/alert nahi
                         self._last_error[plan["id"]] = msg
@@ -331,6 +355,11 @@ class Engine:
                 self.m.remember("RiskBrain", "Risk check error", str(e))
 
     async def _process(self, plan: dict, ltp: float):
+        if await self._resolve_intents(plan):
+            return  # adhoora order pakka hone tak is plan par naya order nahi
+        plan = self.m.get_plan(plan["id"])
+        if plan["status"] not in ("ARMED", "IN_TRADE"):
+            return
         if plan["status"] == "ARMED":
             if plan.get("entry_order_id"):
                 await self._watch_entry_order(plan, ltp)
@@ -367,7 +396,8 @@ class Engine:
         if mode in ("limit", "auto"):
             lp = round(limit_price(plan["side"], plan["entry"], self.execb.num("limit_buffer_pct")), 10)
             try:
-                res = await self.broker.place_order(plan["symbol"], plan["side"], plan["quantity"], "LIMIT", price=lp)
+                res = await self._order(plan, "entry", plan["side"], plan["quantity"], "LIMIT", price=lp,
+                                        entry_kind="T:LIMIT")
             except NotImplementedError:
                 res = None  # broker limit nahi rakhta: market
             if res is not None:
@@ -381,7 +411,7 @@ class Engine:
                                 f"{self.execb.num('limit_wait_sec'):g}s me na bhare to {self.execb.get('limit_fallback')}",
                                 plan["id"])
                 return None
-        res = await self.broker.market_order(plan["symbol"], plan["side"], plan["quantity"])
+        res = await self._order(plan, "entry", plan["side"], plan["quantity"], "MARKET", entry_kind="MARKET")
         return await self._open_entry(plan, res.avg_price, plan["quantity"], res.order_id, "MARKET", time.time())
 
     async def _place_resting_entry(self, plan: dict, mode: str):
@@ -396,7 +426,9 @@ class Engine:
                 kind, args = "R:STOP_LIMIT", dict(kind="STOP_LIMIT", price=lp, stop_price=entry)
             else:
                 kind, args = "R:STOP_MARKET", dict(kind="STOP_MARKET", stop_price=entry)
-            res = await self.broker.place_order(plan["symbol"], side, plan["quantity"], **args)
+            res = await self._order(plan, "entry", side, plan["quantity"], entry_kind=kind, **args)
+        except OrderUnknown:
+            raise  # laga ya nahi pata nahi: fallback mat karo, GuardAgent pakka karega
         except Exception as e:
             self.m.update_plan(plan["id"], exec_fallback=1)
             self.m.remember("ExecutionAgent", f"Exchange par entry order nahi laga ({mode})",
@@ -465,7 +497,7 @@ class Engine:
         if self.execb.get("limit_fallback") == "market" and slip <= max_slip and not self._beyond_sl(plan, ltp):
             self.m.remember("ExecutionAgent", f"{kind[2:]} {waited:.0f}s me nahi bhara",
                             f"Fallback MARKET (LTP {ltp}, entry se {slip:.2f}% door, limit {max_slip}%)", plan["id"])
-            res = await self.broker.market_order(plan["symbol"], side, plan["quantity"])
+            res = await self._order(plan, "entry", side, plan["quantity"], "MARKET", entry_kind="MARKET")
             return await self._open_entry(plan, res.avg_price, plan["quantity"], res.order_id, "MARKET", time.time())
         if kind.startswith("R:"):
             self.m.update_plan(plan["id"], exec_fallback=1)
@@ -498,20 +530,153 @@ class Engine:
         return tid
 
     # ---------- exit order types ----------
-    async def _sl_order(self, plan: dict, qty: float, sl: float) -> str:
+    async def _sl_order(self, plan: dict, qty: float, sl: float, trade_id: int | None = None) -> str:
         side = opposite(plan["side"])
         if self.execb.get("sl_exit_type") == "stop_limit":
             lp = round(limit_price(side, sl, self.execb.num("limit_buffer_pct") * 2), 10)
-            return (await self.broker.place_order(plan["symbol"], side, qty, "STOP_LIMIT", price=lp, stop_price=sl,
-                                                  reduce_only=True)).order_id
-        return await self.broker.stop_order(plan["symbol"], side, qty, sl)
+            return (await self._order(plan, "sl", side, qty, "STOP_LIMIT", price=lp, stop_price=sl,
+                                      reduce_only=True, trade_id=trade_id)).order_id
+        return (await self._order(plan, "sl", side, qty, "STOP_MARKET", stop_price=sl, reduce_only=True,
+                                  trade_id=trade_id)).order_id
 
-    async def _tp_order(self, plan: dict, qty: float, price: float) -> str:
+    async def _tp_order(self, plan: dict, qty: float, price: float, trade_id: int | None = None,
+                        purpose: str = "tp") -> str:
         side = opposite(plan["side"])
         if self.execb.get("tp_exit_type") == "limit":
-            return (await self.broker.place_order(plan["symbol"], side, qty, "LIMIT", price=price,
-                                                  reduce_only=True)).order_id
-        return await self.broker.take_profit_order(plan["symbol"], side, qty, price)
+            return (await self._order(plan, purpose, side, qty, "LIMIT", price=price, reduce_only=True,
+                                      trade_id=trade_id)).order_id
+        return (await self._order(plan, purpose, side, qty, "TAKE_PROFIT", stop_price=price, reduce_only=True,
+                                  trade_id=trade_id)).order_id
+
+    # ---------- GuardAgent: har order ek hi baar (duplicate se bachav) ----------
+    def _intents(self, plan_id: int) -> dict:
+        try:
+            return json.loads(self.m.kv_get(f"intents:{plan_id}") or "{}")
+        except ValueError:
+            return {}
+
+    def _intent_set(self, plan_id: int, cid: str, data: dict | None) -> None:
+        cur = self._intents(plan_id)
+        if data is None:
+            cur.pop(cid, None)
+        else:
+            cur[cid] = data
+        self.m.kv_set(f"intents:{plan_id}", json.dumps(cur) if cur else None)
+
+    def pending_intents(self) -> list[dict]:
+        out = []
+        for p in self.m.active_plans():
+            for cid, it in self._intents(p["id"]).items():
+                out.append({"plan_id": p["id"], "client_id": cid, **it})
+        return out
+
+    async def _order(self, plan: dict, purpose: str, side: str, qty: float, kind: str, price: float | None = None,
+                     stop_price: float | None = None, reduce_only: bool = False, **meta) -> OrderResult:
+        """Saare orders yahin se: PrecisionBrain rounding + client order id + 'irada' (intent) memory me.
+        Jawab na aaye (timeout / 5xx) to OrderUnknown: irada bacha rehta hai aur agle tick GuardAgent
+        exchange se client id se pakka karta hai. Dobara order kabhi andha nahi bhejte."""
+        sym = plan["symbol"]
+        q = self.prec.qty(sym, qty)
+        if q <= 0:
+            raise ValueError(f"{purpose} qty {qty} exchange ke qty step par 0 ho gayi")
+        price, stop_price = self.prec.price(sym, price), self.prec.price(sym, stop_price)
+        self._cid_seq = (getattr(self, "_cid_seq", 0) + 1) % 1000
+        cid = f"ac{plan['id']}{purpose[:3]}{int(time.time() * 1000) % 10 ** 10}{self._cid_seq:03d}"
+        self._intent_set(plan["id"], cid, {"purpose": purpose, "side": side, "qty": q, "kind": kind, "price": price,
+                                           "stop_price": stop_price, "at": time.time(), **meta})
+        try:
+            res = await self.broker.place_order(sym, side, q, kind, price=price, stop_price=stop_price,
+                                                reduce_only=reduce_only, client_id=cid)
+        except OrderUnknown as e:
+            self.m.remember("GuardAgent", f"{purpose} {kind} {side} {q}: jawab nahi aaya",
+                            f"{e}. Dobara NAHI bheja; client id {cid} se exchange par dhoondhenge", plan["id"])
+            await self._notify(f"⚠️ Plan #{plan['id']}: {purpose} order ka jawab nahi aaya ({str(e)[:120]}). "
+                               "Double order se bachne ke liye dobara nahi bheja; exchange se pakka kar raha hoon.")
+            raise
+        except Exception:
+            self._intent_set(plan["id"], cid, None)  # saaf error = order laga hi nahi
+            raise
+        self._intent_set(plan["id"], cid, None)
+        return res
+
+    async def _resolve_intents(self, plan: dict) -> bool:
+        """Adhoore orders ka faisla. True = abhi pakka nahi, is plan par naya order mat bhejo."""
+        intents = self._intents(plan["id"])
+        if not intents:
+            return False
+        wait = self._num("guard_wait_sec") or 30
+        blocked = False
+        for cid, it in intents.items():
+            try:
+                res = await self.broker.find_order(plan["symbol"], cid)
+            except NotImplementedError:
+                res = "unsupported"
+            except Exception as e:
+                log.warning("find_order %s failed: %s", cid, e)
+                blocked = True
+                continue
+            age = time.time() - it.get("at", 0)
+            if res is None or res == "unsupported" or res.status == "CANCELLED":
+                if age < wait and res != "unsupported":
+                    blocked = True
+                    continue
+                self._intent_set(plan["id"], cid, None)
+                msg = ("exchange par nahi mila: order laga hi nahi" if res is None else
+                       "exchange ne cancel / reject kiya" if res != "unsupported" else
+                       "broker client-id se dhoondh nahi sakta: exchange app me khud check karo")
+                self.m.remember("GuardAgent", f"{it['purpose']} order {cid}", msg + "; ab normal flow", plan["id"])
+                if res == "unsupported":
+                    await self._notify(f"⚠️ Plan #{plan['id']}: {it['purpose']} order pakka nahi ho saka. {msg}")
+                continue
+            if res.status == "OPEN" and it["purpose"] in ("exit", "square", "tp1"):
+                blocked = True  # market order abhi bhar raha hai: agle tick dobara dekho
+                continue
+            self._intent_set(plan["id"], cid, None)
+            self.m.remember("GuardAgent", f"{it['purpose']} order {cid} exchange par mila ({res.status})",
+                            f"order {res.order_id}: dobara nahi bheja, isi ko apnaya", plan["id"])
+            stop = await self._adopt(plan, it, res)
+            blocked = blocked or stop
+        return blocked
+
+    async def _adopt(self, plan: dict, it: dict, res: OrderResult) -> bool:
+        """Mila hua order system me jodo. True = is tick plan ko aage mat chalao."""
+        plan = self.m.get_plan(plan["id"])
+        purpose, trade = it["purpose"], self.m.open_trade_for(plan["id"])
+        px = res.avg_price or it.get("price") or it.get("stop_price") or plan["entry"]
+        if purpose == "entry":
+            if plan["status"] != "ARMED" or plan.get("entry_order_id"):
+                if res.status == "OPEN":
+                    await self.broker.cancel_order(plan["symbol"], res.order_id)
+                return True
+            if res.status == "FILLED":
+                await self._open_entry(plan, px, it["qty"], res.order_id, it.get("entry_kind") or "MARKET", it["at"])
+            else:
+                self.m.update_plan(plan["id"], entry_order_id=res.order_id, entry_order_kind=it.get("entry_kind"),
+                                   entry_order_at=it["at"], entry_order_price=it.get("price") or plan["entry"])
+            return True
+        field = {"sl": "sl_order_id", "tp": "tp_order_id", "tp1o": "tp1_order_id"}.get(purpose)
+        if field:  # exchange par pada protective order
+            if trade and trade["id"] == it.get("trade_id") and not trade.get(field):
+                self.m.update_trade(trade["id"], **{field: res.order_id})
+            elif res.status == "OPEN":
+                await self.broker.cancel_order(plan["symbol"], res.order_id)  # anaath order hatao
+            return False
+        if not trade or trade["id"] != it.get("trade_id"):
+            return False
+        if purpose == "exit":
+            self._record_exit(plan, trade, it["outcome"], px, "bot")
+            await self._finish(plan, trade, it["outcome"], px, res.order_id, px)
+        elif purpose == "square":
+            self.m.close_trade(trade["id"], res.order_id, px, "CANCELLED",
+                               (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], px, it["qty"]))
+            await self._learn_from(plan["id"], trade["id"])
+            self.m.update_plan(plan["id"], status="CANCELLED", close_reason=it.get("reason") or "Square-off")
+            await self._notify(f"⛔ Plan #{plan['id']} CANCELLED (square-off @ {px} exchange se pakka hua)")
+        elif purpose == "tp1":
+            filled = await self._apply_tp1(plan, trade, px, res.order_id, it["qty"])
+            if filled:
+                await self._finish(plan, trade, *filled, px)
+        return True
 
     # ---------- broker-side protective orders ----------
     async def _place_protective(self, plan: dict, trade: dict) -> str:
@@ -521,10 +686,10 @@ class Engine:
         q1 = self._tp1_qty(plan, trade)
         ids = {}
         try:
-            ids["sl_order_id"] = await self._sl_order(plan, qty, trade["current_sl"])
-            ids["tp_order_id"] = await self._tp_order(plan, qty - q1, plan["target"])
+            ids["sl_order_id"] = await self._sl_order(plan, qty, trade["current_sl"], trade["id"])
+            ids["tp_order_id"] = await self._tp_order(plan, round(qty - q1, 10), plan["target"], trade["id"])
             if q1:
-                ids["tp1_order_id"] = await self._tp_order(plan, q1, plan["tp1"])
+                ids["tp1_order_id"] = await self._tp_order(plan, q1, plan["tp1"], trade["id"], "tp1o")
             self.m.update_trade(trade["id"], **ids)
             self.m.remember("ProtectionAgent", f"Trade #{trade['trade_no']} broker par SL/TP",
                             f"SL order {ids['sl_order_id']} @ {trade['current_sl']}, "
@@ -598,7 +763,8 @@ class Engine:
             if filled:
                 await self._finish(plan, trade, filled[0], filled[1], filled[2], ltp)
                 return
-        res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), trade["qty_open"])
+        res = await self._order(plan, "exit", opposite(plan["side"]), trade["qty_open"], "MARKET", reduce_only=True,
+                                trade_id=trade["id"], outcome=d.action)
         self._record_exit(plan, trade, d.action, res.avg_price, "bot")
         self.m.remember("OrderAgent", f"Exit {opposite(plan['side'])} market order",
                         f"Trade #{trade['trade_no']} {d.action} @ {res.avg_price}", plan["id"])
@@ -618,11 +784,10 @@ class Engine:
         except Exception:
             log.exception("exec record failed")
 
-    @staticmethod
-    def _tp1_qty(plan: dict, trade: dict) -> float:
+    def _tp1_qty(self, plan: dict, trade: dict) -> float:
         if not plan.get("tp1") or trade.get("tp1_done"):
             return 0
-        return round(trade["qty"] * plan["tp1_pct"] / 100, 8)
+        return self.prec.qty(plan["symbol"], round(trade["qty"] * plan["tp1_pct"] / 100, 10))
 
     async def _tp1(self, plan: dict, trade: dict, ltp: float):
         """TP1 par partial booking. Return: remaining position ka exit (agar SL saath me fill hua)."""
@@ -647,13 +812,17 @@ class Engine:
                 if st.status == "FILLED":
                     fill = (st.avg_price or plan["tp1"], oid)
             if not fill:
-                res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), q1)
+                res = await self._order(plan, "tp1", opposite(plan["side"]), q1, "MARKET", reduce_only=True,
+                                        trade_id=trade["id"])
                 fill = (res.avg_price, res.order_id)
         if not fill:
             return None
-        price, oid = fill
+        return await self._apply_tp1(plan, trade, fill[0], fill[1], q1)
+
+    async def _apply_tp1(self, plan: dict, trade: dict, price: float, oid: str, q1: float):
+        buy = plan["side"] == "BUY"
         part = self._pnl(plan, trade["entry_fill"], price, q1)
-        left = round(trade["qty_open"] - q1, 8)
+        left = round(trade["qty_open"] - q1, 10)
         be = trade["entry_fill"]
         better = be > trade["current_sl"] if buy else be < trade["current_sl"]
         new_sl = be if better else trade["current_sl"]
@@ -702,7 +871,7 @@ class Engine:
             await self._cancel_protective(plan, trade)
             return "STOPLOSS", price, old
         try:
-            oid = await self._sl_order(plan, trade["qty_open"], trade["current_sl"])
+            oid = await self._sl_order(plan, trade["qty_open"], trade["current_sl"], trade["id"])
             self.m.update_trade(trade["id"], sl_order_id=oid)
         except Exception as e:
             self.m.update_trade(trade["id"], sl_order_id=None)

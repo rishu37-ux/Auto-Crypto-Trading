@@ -69,9 +69,13 @@ def test_placement_failure_falls_back_to_bot_monitoring():
     async def t():
         e, b, pid = await setup()
 
-        async def broken(*a):
-            raise RuntimeError("stop orders not supported")
-        b.stop_order = broken
+        real = b.place_order
+
+        async def broken(symbol, side, qty, kind, **kw):
+            if kind == "STOP_MARKET":
+                raise RuntimeError("stop orders not supported")
+            return await real(symbol, side, qty, kind, **kw)
+        b.place_order = broken
         b.set_price("BTCUSDT", 100); await e.tick()
         assert e.m.open_trade_for(pid)["sl_order_id"] is None
         b.set_price("BTCUSDT", 110); await e.tick()

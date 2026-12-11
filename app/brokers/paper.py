@@ -9,7 +9,7 @@ import itertools
 import random
 import time
 
-from .base import Broker, OrderResult, OrderStatus
+from .base import Broker, OrderResult, OrderStatus, OrderUnknown
 
 
 class PaperBroker(Broker):
@@ -22,6 +22,11 @@ class PaperBroker(Broker):
         self.pending: dict[str, dict] = {}    # open stop / take-profit orders
         self.status: dict[str, OrderStatus] = {}
         self.protective = protective
+        self.started_at = time.time()          # paper exchange restart par khaali hota hai
+        self.cids: dict[str, str] = {}        # client order id -> order id
+        # test / health ke liye: "lost" = order lag jaata hai par jawab kho jaata hai (timeout jaisa),
+        # "drop" = order exchange tak pahuncha hi nahi aur jawab bhi nahi aaya
+        self.fail_next: str | None = None
 
     def set_price(self, symbol: str, price: float) -> None:
         symbol = symbol.upper()
@@ -67,7 +72,36 @@ class PaperBroker(Broker):
         self.status[oid] = OrderStatus("OPEN")
         return oid
 
-    async def place_order(self, symbol, side, quantity, kind, price=None, stop_price=None, reduce_only=False):
+    async def place_order(self, symbol, side, quantity, kind, price=None, stop_price=None, reduce_only=False,
+                          client_id=None):
+        if client_id and client_id in self.cids:  # exchange jaisa: same client id dobara = reject
+            raise RuntimeError(f"Duplicate clientOrderId {client_id}")
+        fail, self.fail_next = self.fail_next, None
+        if fail == "drop":
+            raise OrderUnknown("Paper: timeout (order nahi pahuncha)", client_id)
+        res = await self._place(symbol, side, quantity, kind, price, stop_price)
+        if client_id:
+            self.cids[client_id] = res.order_id
+        if fail == "lost":
+            raise OrderUnknown("Paper: timeout (order laga par jawab kho gaya)", client_id)
+        return res
+
+    async def find_order(self, symbol, client_id):
+        oid = self.cids.get(client_id)
+        if not oid:
+            return None
+        st = self.status.get(oid, OrderStatus("CANCELLED"))
+        return OrderResult(oid, st.avg_price, st.status)
+
+    async def positions(self) -> dict[str, float]:
+        """Bhare hue orders se net position (exchange ki tarah)."""
+        pos: dict[str, float] = {}
+        for o in self.orders:
+            q = o["qty"] if o["side"] == "BUY" else -o["qty"]
+            pos[o["symbol"].upper()] = round(pos.get(o["symbol"].upper(), 0) + q, 10)
+        return {k: v for k, v in pos.items() if abs(v) > 1e-12}
+
+    async def _place(self, symbol, side, quantity, kind, price=None, stop_price=None):
         symbol = symbol.upper()
         if kind == "MARKET":
             return await self.market_order(symbol, side, quantity)

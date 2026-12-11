@@ -119,7 +119,8 @@ H2("Step A3: Packages install aur settings file")
 CODE("pip install -r requirements.txt\ncopy .env.example .env")
 H2("Step A4: Dashboard chalao")
 CODE("python -m uvicorn app.main:app --port 8000")
-LI("Browser me <font name='M'>http://localhost:8000</font> kholo.",
+LI("Browser me <font name='M'>http://localhost:8000</font> kholo. <b>http://0.0.0.0:8000 mat kholo</b>: 0.0.0.0 server ka "
+   "'sab taraf suno' setting hai, browser ka address nahi. Server start hote hi terminal me sahi link chhapta hai.",
    "Login: username <font name='M'>admin</font>, password <font name='M'>change-me</font>. "
    "Login ke baad <b>Settings → Account &amp; security</b> me password badlo aur 2FA on karo.",
    "<b>Paper mode: price simulate</b> box se price badal ke dekho: entry → SL → repeat → Target → band.",
@@ -331,7 +332,7 @@ BOX("Shark ke order type naam docs (orderType = MARKET / LIMIT / STOP_MARKET / S
 
 story.append(CondPageBreak(90 * mm))
 H2("D14. Agents tab: 3D / 2D network aur health check")
-LI("<b>Agents</b> tab me saare 24 brains / agents aur unke 34 links dikhte hain. <b>3D</b>: drag se ghumao, scroll se zoom, "
+LI("<b>Agents</b> tab me saare 29 brains / agents aur unke 41 links dikhte hain. <b>3D</b>: drag se ghumao, scroll se zoom, "
    "click se detail. <b>2D</b>: Input → Gatekeepers → Trigger → Orders → Trade sambhal → Seekhna ka flow.",
    "Rang: <b>gold</b> = theek, <b>amber</b> = dhyan do, <b>laal (blink)</b> = toota, <b>grey</b> = band / set nahi (jaise Telegram). "
    "Chalte gold dots = data flow jo end-to-end verified hai.",
@@ -360,6 +361,33 @@ LI("<b>Galti ka sabak</b> (laal): <b>Rule banao</b> dabao to aise naye plans blo
    "Settings: Learning ON/OFF, Min trades, Seekho: <b>Sirf LIVE</b> (default; paper ke daam nakli hote hain) ya LIVE + Paper.")
 BOX("Kuch bhi apne aap live trading me lagu nahi hota. Aap approve karte ho. Shuru me sabak nahi dikhenge: "
     "jaise-jaise LIVE trades band honge, brains seekhte jayenge. Kam data par bane pattern sirf ishara hain.")
+
+story.append(CondPageBreak(150 * mm))
+H2("D16. Safety &amp; ops (Settings → Safety &amp; ops)")
+P("Asli paise ke liye zaroori suraksha. Paanch naye agents:")
+TABLE([["Agent", "Kya karta hai", "Aapko kya karna hai"],
+       ["PrecisionBrain", "Har order se pehle qty step par NEECHE, price tick par round. Plan banate waqt min qty / "
+                          "min order value check", "Shark ke symbol rules JSON me likho, ya Markets path bhar ke "
+                                                    "'Exchange se rules lao'"],
+       ["GuardAgent", "Har order par apna client order id. Timeout / 5xx par order dobara NAHI bhejta: id se exchange "
+                      "par dhoondhta hai (mila = wahi apnaya, nahi mila = 'laga hi nahi')", "Client order id field Shark docs "
+                                                                                            "se milao (default clientOrderId)"],
+       ["Rate limit", "Shark ko max N requests / sec. 429 aaye to Retry-After tak ruk ke dobara; price / status "
+                      "calls timeout par retry", "Max requests / sec (default 8)"],
+       ["ReconcileBrain", "Start par aur har 5 min: bot ke open trades vs exchange positions; exchange par SL zinda hai? "
+                          "Gayab SL dobara lagata hai. Farq = Telegram alert (position khud nahi chhedta)",
+        "Futures: Positions path bharo"],
+       ["BackupAgent", "Roz database ka backup data/backups me, 14 din rakhta hai. API secret wali file backup me nahi",
+        "Kabhi-kabhi Download karke PC par rakho"],
+       ["Heartbeat", "Har minute healthchecks.io ko ping. Bot / VPS mara = ping band = wo service aapko alert karegi",
+        "healthchecks.io par free check, URL Settings me"]], [33, 80, 57])
+H2("Heartbeat setup (5 minute)")
+LI("https://healthchecks.io par free account → <b>Add Check</b> → Period 1 minute, Grace 3 minute.",
+   "Integrations me Email / Telegram jodo. Ping URL (https://hc-ping.com/...) copy karo.",
+   "Dashboard → Settings → Safety &amp; ops → <b>Heartbeat URL</b> me paste → Save → <b>Heartbeat test</b>.",
+   "Ya Uptime Kuma / UptimeRobot me <font name='M'>https://aapka-domain/healthz</font> monitor karo (bina login, sirf ok / 503).")
+BOX("Shark ke positions / markets path aur client order id ka naam unke API docs se milana zaroori hai: ye code me "
+    "andaze se rakhe gaye hain aur asli Shark API par test nahi hue. Khaali chhodne par wo hissa band rehta hai, baaki sab chalta hai.")
 story.append(PageBreak())
 
 # ---------------- Part E ----------------
@@ -401,6 +429,9 @@ for t in ["Kuch din VPS par paper mode me chala ke dekha",
           "Daily max loss set kiya, Telegram alerts ka test message aaya",
           "Exchange par SL/TP order lagte hain: chhoti quantity se Shark app me check kiya",
           "Backtest asli data par chalaya, Valid hours / R:R us hisaab se chune",
+          "Symbol rules (qty step / tick / min) set kiye: Settings → Safety &amp; ops",
+          "Heartbeat URL (healthchecks.io) set kiya, test ping 'up' dikha",
+          "Futures: Positions path bhara, 'Abhi reconcile' me farq nahi",
           "Pehla live trade chhoti quantity se, Shark app me confirm kiya"]:
     story.append(Paragraph(t, st["li"], bulletText="☐"))
 H2("Dhyan rakhein")

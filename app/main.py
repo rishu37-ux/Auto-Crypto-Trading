@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,7 @@ from .engine import Engine
 from .learning import LearningSystem, tune
 from .memory import BrainMemory
 from .notifier import Notifier
+from .ops import OpsAgent, engine_alive
 from .price_stream import PriceStream
 from .telegram_bot import TelegramCommander
 from .symbols import POPULAR_SYMBOLS
@@ -63,10 +64,37 @@ commander = TelegramCommander(config.values, engine)
 users = UserStore(memory)
 learner = LearningSystem(memory, config.values)
 engine.learner = learner
+ops = OpsAgent(engine, config.values, notifier)
 users.ensure_admin(os.getenv("DASHBOARD_USER", "admin"), os.getenv("DASHBOARD_PASSWORD") or "change-me")
 STATIC = Path(__file__).parent / "static"
 QUIET_PATHS = ("/api/paper/price", "/api/backtest")  # audit log me noise nahi
 WS_FIELDS = ("ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key")
+
+
+def open_urls(port: str | None = None) -> list[str]:
+    """Browser me kholne wala sahi link. 0.0.0.0 sirf 'sab taraf suno' ka matlab hai, kholne ka address nahi."""
+    if not port:
+        import sys
+        args = sys.argv
+        port = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "--port"), None)
+        port = port or next((a.split("=", 1)[1] for a in args if a.startswith("--port=")), None)
+        port = port or os.getenv("PORT", "8000")
+    cs, dom = os.getenv("CODESPACE_NAME"), os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
+    if cs and dom:
+        return [f"https://{cs}-{port}.{dom}/"]
+    return [f"http://localhost:{port}/", f"http://127.0.0.1:{port}/"]
+
+
+def _banner():
+    urls = open_urls()
+    lines = ["", "=" * 64, "  Dashboard ready. Browser me YE link kholo (0.0.0.0 nahi):"]
+    lines += [f"    {u}" for u in urls]
+    if os.getenv("CODESPACE_NAME"):
+        lines.append("  (Codespaces: PORTS tab > 8000 > globe icon bhi yahi link kholta hai)")
+    else:
+        lines.append("  VPS par ho to apne PC se: ssh -L 8000:localhost:8000 user@VPS_IP, phir upar wala link")
+    lines += ["=" * 64, ""]
+    print("\n".join(lines), flush=True)
 
 
 @asynccontextmanager
@@ -74,7 +102,10 @@ async def lifespan(_app):
     engine.start()
     stream.start()
     commander.start()
+    ops.start()
+    _banner()
     yield
+    await ops.stop()
     await commander.stop()
     await stream.stop()
     await engine.stop()
@@ -330,6 +361,16 @@ class ConfigIn(BaseModel):
     suggest_rr: str | None = None
     suggest_atr_mult: str | None = None
     default_valid_hours: str | None = None
+    client_id_field: str | None = None
+    positions_path: str | None = None
+    markets_path: str | None = None
+    rate_limit_per_sec: str | None = None
+    symbol_rules: str | None = None
+    guard_wait_sec: str | None = None
+    reconcile_min: str | None = None
+    backup_keep: str | None = None
+    heartbeat_url: str | None = None
+    heartbeat_sec: str | None = None
 
 
 class ModeIn(BaseModel):
@@ -659,6 +700,73 @@ async def agents_health(fresh: bool = False):
     import time as _t
     from .health import check
     if fresh or not _health_cache["data"] or _t.time() - _health_cache["ts"] > 8:
-        _health_cache["data"] = await check(engine, learner, stream, commander, notifier, config.values)
+        _health_cache["data"] = await check(engine, learner, stream, commander, notifier, config.values, ops)
         _health_cache["ts"] = _t.time()
     return _health_cache["data"]
+
+
+# ---------- Safety & ops: precision, duplicate guard, reconcile, backup, heartbeat ----------
+@app.get("/healthz")
+def healthz():
+    """Bina login: uptime monitor ke liye. Sirf ok / nahi, koi data nahi."""
+    alive, _ = engine_alive(engine)
+    return JSONResponse({"ok": alive}, status_code=200 if alive else 503)
+
+
+@app.get("/api/ops", dependencies=[Depends(auth)])
+def ops_state():
+    b = engine.broker
+    return {"reconcile": ops.reconciler.last(), "reconcile_every_min": ops.reconcile_every() / 60,
+            "backups": ops.backup.list(), "last_backup": ops.backup.last(), "backup_dir": str(ops.backup.dir),
+            "heartbeat": ops.heartbeat.status(), "pending_orders": engine.pending_intents(),
+            "rules": engine.prec.all_rules(), "broker": b.name, "api_stats": getattr(b, "stats", None),
+            "open_urls": open_urls()}
+
+
+@app.post("/api/reconcile", dependencies=[Depends(auth)])
+async def reconcile_now():
+    return await ops.reconciler.run()
+
+
+@app.post("/api/backup/now", dependencies=[Depends(auth)])
+async def backup_now():
+    import asyncio
+    try:
+        return await asyncio.to_thread(ops.backup.run, True)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/backups/{name}")
+def download_backup(name: str, request: Request):
+    u = current_user(request)
+    if not u or u["role"] != "admin":
+        raise HTTPException(403, "Sirf admin backup download kar sakta hai")
+    try:
+        path = ops.backup.path_for(name)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, "Backup nahi mila")
+    memory.remember("AuditLog", f"{u['username']}: backup download {name}", "allowed")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
+
+
+@app.post("/api/heartbeat/test", dependencies=[Depends(auth)])
+async def heartbeat_test():
+    if not ops.heartbeat.url:
+        raise HTTPException(400, "Pehle Heartbeat URL save karo")
+    ok = await ops.heartbeat.ping()
+    return {"ok": ok, **ops.heartbeat.status()}
+
+
+@app.post("/api/precision/fetch", dependencies=[Depends(auth)])
+async def fetch_rules():
+    try:
+        rules = await engine.broker.symbol_rules()
+    except NotImplementedError as e:
+        raise HTTPException(400, f"{engine.broker.name}: exchange se rules nahi aate ({e}). "
+                                 "Settings me khud JSON likho.")
+    except Exception as e:
+        raise HTTPException(502, f"Rules fetch fail: {str(e)[:200]}")
+    engine.prec.store_fetched(rules)
+    memory.remember("PrecisionBrain", "Exchange se symbol rules", f"{len(rules)} symbols ke niyam save")
+    return {"count": len(rules), "sample": dict(list(rules.items())[:5])}

@@ -314,9 +314,11 @@ const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "orde
   "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path",
   "order_type_field", "side_case", "price_field", "market_order_type", "limit_order_type", "stop_limit_order_type",
   "entry_order_type", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec", "limit_fallback", "max_slippage_pct",
-  "learning_mode", "learn_min_samples", "learn_from"];
+  "learning_mode", "learn_min_samples", "learn_from",
+  "client_id_field", "positions_path", "markets_path", "rate_limit_per_sec",
+  "symbol_rules", "guard_wait_sec", "reconcile_min", "backup_keep", "heartbeat_url", "heartbeat_sec"];
 let cfgApplied = false;
-const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
+const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram", heartbeat_url: "has_heartbeat" };
 function fillCfg(c) {
   CFG.forEach(k => {
     if (SECRET[k]) { $("c_" + k).value = ""; $("c_" + k).placeholder = c[SECRET[k]] ? "saved ✓ (badalna ho to naya daalo)" : ""; }
@@ -331,7 +333,40 @@ function fillCfg(c) {
   }
   $("tgState").innerHTML = c.has_telegram ? '<span class="dot ok"></span>Configured' : '<span class="dot"></span>Off';
 }
-async function loadCfg() { try { fillCfg(await api("/api/broker/config")); loadExec(); } catch (e) {} }
+async function loadCfg() { try { fillCfg(await api("/api/broker/config")); loadExec(); loadOps(); } catch (e) {} }
+
+// ---------- Safety & ops ----------
+const opsAgo = ts => { if (!ts) return "–"; const s = Date.now() / 1000 - ts; return s < 90 ? Math.round(s) + "s pehle" : s < 5400 ? Math.round(s / 60) + " min pehle" : Math.round(s / 3600) + "h pehle"; };
+function opsTile(label, val, state) { return `<div class="tile"><div class="k">${label}</div><div class="v"><span class="dot ${state}"></span>${val}</div></div>`; }
+async function loadOps() {
+  let d;
+  try { d = await api("/api/ops"); } catch (e) { return; }
+  const rec = d.reconcile, hb = d.heartbeat, lb = d.last_backup, nr = Object.keys(d.rules).length;
+  $("opsTiles").innerHTML = [
+    opsTile("Symbol rules", nr ? nr + " symbols" : (d.broker === "paper" ? "Paper: zaroori nahi" : "Set nahi"), nr || d.broker === "paper" ? "ok" : "warn"),
+    opsTile("Adhoore orders", d.pending_orders.length, d.pending_orders.length ? "warn" : "ok"),
+    opsTile("Reconcile", rec ? (rec.status === "ok" ? "Mel ✓ " : rec.status === "mismatch" ? "FARQ " : "Error ") + opsAgo(rec.ts) : "Abhi nahi", rec ? (rec.status === "ok" ? "ok" : "bad") : ""),
+    opsTile("Backup", lb ? opsAgo(lb.ts) : "Abhi nahi", lb && lb.ok ? "ok" : "warn"),
+    opsTile("Heartbeat", hb.enabled ? (hb.last_error ? "Error" : hb.last_ok ? "Ping " + opsAgo(hb.last_ok) : "Start…") : "Off", hb.enabled ? (hb.last_error ? "bad" : "ok") : "warn"),
+    d.api_stats ? opsTile("Shark API", `${d.api_stats.requests} req · 429: ${d.api_stats.rate_limited}`, d.api_stats.unknown_orders ? "warn" : "ok") : "",
+  ].join("");
+  $("opsState").textContent = "Dashboard link: " + d.open_urls[0];
+  $("opsRules").innerHTML = nr ? Object.entries(d.rules).map(([s, r]) => `<tr><td>${esc(s)}</td><td class="num">${r.qty_step ?? "–"}</td><td class="num">${r.price_tick ?? "–"}</td><td class="num">${r.min_qty ?? "–"}</td><td class="num">${r.min_notional ?? "–"}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">Koi niyam nahi: qty / price jaise likhe waise jayenge.</td></tr>`;
+  $("opsPending").innerHTML = d.pending_orders.map(p => `<div class="coach" style="margin-top:8px">⏳ Plan #${p.plan_id}: ${esc(p.purpose)} ${esc(p.kind)} ${esc(p.side)} ${p.qty}, ${opsAgo(p.at)} se exchange par pakka ho raha hai (id ${esc(p.client_id)})</div>`).join("");
+  if (rec) show("opsRec", (rec.issues.length ? rec.issues.map(i => "⚠️ " + i.text).join("\n") : "✅ Bot aur exchange mel kha rahe hain")
+    + (rec.positions ? "\nPositions: " + rec.positions : "") + `\n(${opsAgo(rec.ts)}, broker ${rec.broker})`);
+  $("opsBkDir").textContent = "Folder: " + d.backup_dir;
+  $("opsBackups").innerHTML = d.backups.length ? d.backups.slice(0, 8).map(b => `<tr><td>${esc(b.name)}</td><td class="num">${Math.round(b.bytes / 1024)} KB</td>
+    <td><a class="btn sm admin-only" href="/api/backups/${encodeURIComponent(b.name)}" download>Download</a></td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">Abhi koi backup nahi (roz apne aap banega).</td></tr>`;
+}
+const opsRun = (btn, fn) => { $(btn).onclick = async () => { show("opsOut", "…"); try { show("opsOut", await fn()); } catch (e) { show("opsOut", "❌ " + e.message); } loadOps(); }; };
+opsRun("opsSave", async () => { await saveCfg(); return "Saved ✓"; });
+opsRun("opsFetch", async () => { const r = await api("/api/precision/fetch", {}); return `✅ ${r.count} symbols ke niyam aaye\n` + JSON.stringify(r.sample, null, 1); });
+opsRun("opsReconcile", async () => { const r = await api("/api/reconcile", {}); return r.issues.length ? r.issues.map(i => "⚠️ " + i.text).join("\n") : "✅ Sab mel kha raha hai" + (r.positions ? " (" + r.positions + ")" : ""); });
+opsRun("opsBackup", async () => { const r = await api("/api/backup/now", {}); return `✅ ${r.name} (${Math.round(r.bytes / 1024)} KB), integrity ${r.ok ? "OK" : "FAIL"}`; });
+opsRun("opsHb", async () => { await saveCfg(); const r = await api("/api/heartbeat/test", {}); return r.ok ? "✅ Ping gaya. healthchecks.io par 'up' dikhna chahiye." : "❌ " + (r.last_error || "fail"); });
 const PURPOSE = { entry: "Entry", sl: "Stoploss exit", tp: "Target exit" };
 async function loadExec() {
   let d;

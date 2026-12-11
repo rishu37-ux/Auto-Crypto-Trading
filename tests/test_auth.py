@@ -91,3 +91,39 @@ def test_api_login_roles_and_2fa():
         # PWA files bina login
         assert TestClient(app).get("/manifest.webmanifest").status_code == 200
         assert TestClient(app).get("/sw.js").status_code == 200
+
+
+def test_healthz_public_and_ops_endpoints():
+    with TestClient(app) as c:
+        r = c.get("/healthz")  # bina login (uptime monitor ke liye), koi data nahi
+        assert r.status_code in (200, 503) and set(r.json()) == {"ok"}
+        assert c.get("/api/ops").status_code == 401
+        assert c.get("/api/backups/brain_memory-2026-01-01.db").status_code == 403
+        r = c.post("/api/login", json={"username": "boss", "password": "supersecret1"})
+        if r.status_code == 401:  # pichhle test ne 2FA on kiya
+            from app.main import users
+            sec = users.get_by_name("boss")["totp_secret"]
+            r = c.post("/api/login", json={"username": "boss", "password": "supersecret1", "otp": totp(sec)})
+        assert r.status_code == 200
+        o = c.get("/api/ops").json()
+        assert {"reconcile", "backups", "heartbeat", "pending_orders", "rules", "open_urls"} <= set(o)
+        b = c.post("/api/backup/now").json()
+        assert b["ok"] and b["name"].startswith("brain_memory-")
+        assert c.get(f"/api/backups/{b['name']}").status_code == 200
+        assert c.get("/api/backups/..%2Fcfg.json").status_code in (403, 404)
+        assert c.post("/api/reconcile").json()["status"] in ("ok", "mismatch", "error")
+        assert c.post("/api/heartbeat/test").status_code == 400  # URL set nahi
+        bad = c.post("/api/broker/config", json={"symbol_rules": "{oops"})
+        assert bad.status_code == 400
+        ok = c.post("/api/broker/config", json={"symbol_rules": '{"btcusdt": {"qty_step": 0.001}}'})
+        assert ok.status_code == 200 and "BTCUSDT" in ok.json()["symbol_rules"]
+        c.post("/api/broker/config", json={"symbol_rules": ""})
+
+
+def test_open_url_banner(monkeypatch):
+    from app.main import open_urls
+    monkeypatch.delenv("CODESPACE_NAME", raising=False)
+    assert open_urls("8000")[0] == "http://localhost:8000/"
+    monkeypatch.setenv("CODESPACE_NAME", "fuzzy-space-xyz")
+    monkeypatch.setenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    assert open_urls("8000") == ["https://fuzzy-space-xyz-8000.app.github.dev/"]

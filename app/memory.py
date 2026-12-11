@@ -87,6 +87,7 @@ TRADE_EXTRA = {
 
 class BrainMemory:
     def __init__(self, path: str):
+        self.path = path
         if path != ":memory:":
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self._db = sqlite3.connect(path, check_same_thread=False)

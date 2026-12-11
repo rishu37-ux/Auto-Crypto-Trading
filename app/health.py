@@ -8,7 +8,12 @@ Do tarah ki jaanch:
    Har agent ka saboot (log / data) mila tabhi uska link "verified". Asli data / orders ko chhoota nahi.
 """
 import asyncio
+import json
+import os
+import tempfile
 import time
+
+import httpx
 
 from .backtest import run_backtest
 from .brains import ExitBrain, RepeatBrain
@@ -28,18 +33,23 @@ NODES = [
     ("ExecutionBrain", "Execution Brain", 3, "brain", "Order type, fallback, slippage"),
     ("OrderAgent", "Order Agent", 3, "agent", "Broker par order"),
     ("ProtectionAgent", "Protection Agent", 3, "agent", "Exchange par SL / TP"),
-    ("Broker", "Broker", 3, "infra", "Paper ya Shark Exchange"),
+    ("PrecisionBrain", "Precision Brain", 3, "brain", "Qty step / price tick / min qty"),
+    ("GuardAgent", "Guard Agent", 3, "agent", "Client id: double order se bachav"),
+    ("Broker", "Broker", 3, "infra", "Paper ya Shark Exchange (rate limit + retry)"),
     ("ExitBrain", "Exit Brain", 4, "brain", "SL / target hit?"),
     ("TrailBrain", "Trail Brain", 4, "brain", "Breakeven / trailing SL"),
     ("PartialBrain", "Partial Brain", 4, "brain", "TP1 partial booking"),
     ("RepeatBrain", "Repeat Brain", 4, "brain", "Repeat ya band (max 3)"),
     ("Notifier", "Notifier", 4, "infra", "Telegram alerts"),
+    ("ReconcileBrain", "Reconcile Brain", 4, "brain", "Bot vs exchange positions milan"),
+    ("Heartbeat", "Heartbeat", 4, "infra", "Bahar ki service ko 'zinda hoon' ping"),
     ("JournalBrain", "Journal Brain", 5, "brain", "Har trade ka hisaab"),
     ("LearningBrain", "Learning Brain", 5, "brain", "Galti / achhe pattern"),
     ("ReviewBrain", "Review Brain", 5, "brain", "Roz 5:30 review"),
     ("AnalysisBrain", "Analysis Brain", 5, "brain", "Daily candle suggestion"),
     ("BacktestBrain", "Backtest Brain", 5, "brain", "Purane data par test"),
     ("TunerBrain", "Tuner Brain", 5, "brain", "Walk-forward setting"),
+    ("BackupAgent", "Backup Agent", 5, "agent", "Roz database ka backup"),
     ("Memory", "Main Brain Memory", 6, "core", "Sab ki saajha yaad (SQLite)"),
 ]
 EDGES = [
@@ -60,10 +70,14 @@ EDGES = [
     ("AnalysisBrain", "Dashboard", "suggestion"), ("RepeatBrain", "Notifier", "alert"),
     ("ReviewBrain", "Notifier", "daily review"), ("Notifier", "TelegramAgent", "message"),
     ("Engine", "Memory", "state"), ("JournalBrain", "Memory", "journal"),
+    ("OrderAgent", "PrecisionBrain", "qty / price"), ("PrecisionBrain", "GuardAgent", "rounded order"),
+    ("GuardAgent", "Broker", "client id order"), ("ReconcileBrain", "Broker", "positions milan"),
+    ("ReconcileBrain", "Notifier", "farq alert"), ("Engine", "Heartbeat", "zinda hoon"),
+    ("BackupAgent", "Memory", "daily copy"),
 ]
 # brain_log me agent ka naam (live activity ke liye)
 LOG_NAME = {"ExecutionBrain": "ExecutionAgent", "Memory": None, "Dashboard": "AuditLog", "PriceFeed": None,
-            "Broker": None, "Notifier": None}
+            "Broker": None, "Notifier": None, "Heartbeat": None}
 RANK = {"ok": 0, "idle": 1, "warn": 2, "down": 3}
 
 
@@ -86,13 +100,14 @@ async def end_to_end() -> dict:
     broker = PaperBroker({"E2ETEST": 98.0}, protective=True)
     note = _Collect()
     settings = {"entry_order_type": "auto", "limit_wait_sec": "0", "tp_exit_type": "limit",
-                "learn_from": "all", "learn_min_samples": "5"}
+                "learn_from": "all", "learn_min_samples": "5",
+                "symbol_rules": json.dumps({"E2ETEST": {"qty_step": 0.001, "price_tick": 0.01, "min_qty": 0.001}})}
     eng = Engine(mem, broker, 0, note, settings=settings)
     eng.learner = LearningSystem(mem, settings)
     ev: dict[str, tuple[bool, str]] = {}
     outcomes: list[str] = []
     try:
-        plan = await eng.create_plan("E2ETEST", "BUY", 100, 95, 110, 1, max_trades=3,
+        plan = await eng.create_plan("E2ETEST", "BUY", 100, 95, 110, 1.0004, max_trades=3,
                                      breakeven_r=0.5, tp1=105, tp1_pct=50)
         ev["CoachBrain"] = (plan.get("coach") is not None, "plan se pehle coach ne raay di")
         ev["RiskBrain"] = ("today_pnl" in eng.risk_status(), "risk status bana")
@@ -101,6 +116,7 @@ async def end_to_end() -> dict:
             await eng.tick()
         outcomes = [t["outcome"] for t in mem.trades_for(plan["id"])]
         final = mem.get_plan(plan["id"])["status"]
+        final_qty = mem.get_plan(plan["id"])["quantity"]
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}", "evidence": ev, "outcomes": outcomes,
                 "ms": round((time.perf_counter() - t0) * 1000, 1)}
@@ -122,6 +138,12 @@ async def end_to_end() -> dict:
         ev["ReviewBrain"] = (rv is not None, "review bana" if rv else "review nahi bana")
     except Exception as e:
         ev["LearningBrain"] = (False, str(e))
+    ev["PrecisionBrain"] = (final_qty == 1.0, f"qty 1.0004 -> {final_qty:g} (step 0.001)")
+    try:
+        ev.update(await _safety_e2e())
+    except Exception as e:
+        for k in ("GuardAgent", "ReconcileBrain", "BackupAgent", "Heartbeat"):
+            ev.setdefault(k, (False, f"{type(e).__name__}: {e}"))
     ev["Notifier"] = (len(note.sent) >= 5, f"{len(note.sent)} alerts bane")
     ev["Broker"] = (len(broker.orders) >= 4, f"{len(broker.orders)} paper orders bhare")
     ev["Engine"] = (final == "CLOSED", f"plan {final}")
@@ -130,6 +152,44 @@ async def end_to_end() -> dict:
     return {"ok": expected and all(v[0] for v in ev.values()), "evidence": ev, "outcomes": outcomes,
             "ms": round((time.perf_counter() - t0) * 1000, 1), "error": None if expected else
             f"Ummeed STOPLOSS -> TARGET, mila {outcomes} ({final})"}
+
+
+async def _safety_e2e() -> dict:
+    """Duplicate guard, reconcile, backup, heartbeat - alag nakli setup me."""
+    from .engine import Engine
+    from .ops import BackupAgent, Heartbeat, ReconcileBrain
+
+    ev = {}
+    mem = BrainMemory(":memory:")
+    b = PaperBroker({"E2EG": 98.0})
+    eng = Engine(mem, b, 0, _Collect(), settings={"entry_order_type": "market", "guard_wait_sec": "30"})
+    plan = await eng.create_plan("E2EG", "BUY", 100, 95, 110, 1)
+    b.set_price("E2EG", 100)
+    b.fail_next = "lost"                     # order laga par jawab kho gaya (timeout)
+    await eng.tick()                         # OrderUnknown: dobara nahi bheja
+    await eng.tick()                         # GuardAgent ne client id se dhoondh liya
+    n = sum(1 for o in b.orders if o["symbol"] == "E2EG")
+    st = mem.get_plan(plan["id"])["status"]
+    ev["GuardAgent"] = (n == 1 and st == "IN_TRADE", f"timeout ke baad {n} order (1 chahiye), plan {st}")
+    rec = ReconcileBrain(eng)
+    r1 = await rec.run()
+    b.orders.append({"id": "X", "symbol": "E2EG", "side": "BUY", "qty": 2, "price": 100})  # bahar ka trade
+    r2 = await rec.run()
+    ev["ReconcileBrain"] = (r1["status"] == "ok" and r2["status"] == "mismatch",
+                            f"milan {r1['status']}, bahar ka trade -> {r2['status']}")
+    with tempfile.TemporaryDirectory() as d:
+        dm = BrainMemory(os.path.join(d, "brain_memory.db"))
+        dm.remember("E2E", "backup test", "ok")
+        res = BackupAgent(dm, {"backup_keep": "2"}, os.path.join(d, "bk")).run()
+        dm._db.close()
+        ev["BackupAgent"] = (res["ok"], f"backup {res['bytes'] // 1024} KB, integrity {'OK' if res['ok'] else 'FAIL'}")
+    seen = []
+    tr = httpx.MockTransport(lambda req: seen.append(req.url.path) or httpx.Response(200))
+    hb = Heartbeat(eng, {"heartbeat_url": "https://hc.example/ping/x"}, transport=tr)
+    await hb.ping()                           # yeh engine loop me nahi chal raha = "mara hua"
+    ev["Heartbeat"] = (bool(seen) and seen[-1].endswith("/fail"),
+                       "band engine pakda, /fail signal gaya" if seen else "ping nahi gaya")
+    return ev
 
 
 async def _timed(coro, timeout=6.0):
@@ -141,7 +201,8 @@ async def _timed(coro, timeout=6.0):
         return False, f"{type(e).__name__}: {str(e)[:150]}", round((time.perf_counter() - t0) * 1000, 1)
 
 
-async def check(engine, learner=None, stream=None, commander=None, notifier=None, config: dict | None = None) -> dict:
+async def check(engine, learner=None, stream=None, commander=None, notifier=None, config: dict | None = None,
+                ops=None) -> dict:
     now = time.time()
     cfg = config or {}
     live: dict[str, tuple[str, str, float | None]] = {}   # node -> (status, detail, ms)
@@ -222,6 +283,48 @@ async def check(engine, learner=None, stream=None, commander=None, notifier=None
     except Exception as e:
         for k in ("BacktestBrain", "TunerBrain", "AnalysisBrain"):
             live[k] = ("down", str(e)[:150], None)
+
+    # Safety & ops
+    prec = getattr(engine, "prec", None)
+    if prec is not None:
+        n = len(prec.all_rules())
+        if n:
+            live["PrecisionBrain"] = ("ok", f"{n} symbols ke niyam (step / tick / min)", None)
+        elif bname == "paper":
+            live["PrecisionBrain"] = ("ok", "Paper: koi rounding zaroori nahi", None)
+        else:
+            live["PrecisionBrain"] = ("warn", "Shark ke symbol rules set nahi: Settings > Safety me lao / likho", None)
+    pend = engine.pending_intents() if hasattr(engine, "pending_intents") else []
+    live["GuardAgent"] = (("warn", f"{len(pend)} order exchange se pakka ho rahe", None) if pend
+                          else ("ok", "Koi adhoora order nahi", None))
+    if ops is not None:
+        last = ops.reconciler.last()
+        if not ops.reconcile_every():
+            live["ReconcileBrain"] = ("idle", "Reconcile OFF (reconcile_min = 0)", None)
+        elif not last:
+            live["ReconcileBrain"] = ("idle", "Abhi chala nahi", None)
+        else:
+            ago = f"{(now - last['ts']) / 60:.0f} min pehle"
+            st = {"ok": "ok", "mismatch": "warn", "error": "warn"}[last["status"]]
+            txt = ("; ".join(i["text"] for i in last["issues"])[:160] if last["issues"]
+                   else last.get("positions") or "Bot aur exchange mel kha rahe hain")
+            live["ReconcileBrain"] = (st, f"{txt} ({ago})", None)
+        bl = ops.backup.last()
+        if engine.m.path == ":memory:":
+            live["BackupAgent"] = ("idle", "In-memory database", None)
+        elif not bl:
+            live["BackupAgent"] = ("warn", "Abhi tak koi backup nahi", None)
+        else:
+            age_h = (now - bl["ts"]) / 3600
+            live["BackupAgent"] = ("ok" if bl["ok"] and age_h < 26 else "warn",
+                                   f"{bl['name']} ({age_h:.0f}h pehle)", None)
+        hs = ops.heartbeat.status()
+        if not hs["enabled"]:
+            live["Heartbeat"] = ("idle", "Heartbeat URL set nahi: VPS mare to koi nahi batayega", None)
+        elif hs["last_error"]:
+            live["Heartbeat"] = ("warn", hs["last_error"], None)
+        else:
+            live["Heartbeat"] = ("ok", f"{hs['sent']} ping, har {hs['interval']:g}s", None)
 
     e2e = await end_to_end()
 
