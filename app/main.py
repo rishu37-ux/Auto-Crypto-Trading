@@ -50,7 +50,8 @@ def _initial_broker():
 
 
 notifier = Notifier(config.values)
-engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")), notifier)
+engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")), notifier,
+                settings=config.values)
 
 
 @asynccontextmanager
@@ -116,6 +117,8 @@ class ConfigIn(BaseModel):
     order_status_path: str | None = None
     cancel_path: str | None = None
     candles_path: str | None = None
+    daily_max_loss: str | None = None
+    max_plans_per_day: str | None = None
     telegram_token: str | None = None
     telegram_chat_id: str | None = None
 
@@ -188,6 +191,7 @@ def state():
         "ltp": engine.last_ltp,
         "plans": plans,
         "brain_log": memory.recall(limit=100),
+        "risk": engine.risk_status(),
     }
 
 
@@ -259,3 +263,9 @@ async def telegram_test():
     except Exception as e:
         raise HTTPException(400, str(e))
     return {"ok": True}
+
+
+@app.post("/api/risk/unlock", dependencies=[Depends(auth)])
+def risk_unlock():
+    engine.unlock_today()
+    return engine.risk_status()

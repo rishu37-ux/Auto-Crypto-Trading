@@ -82,6 +82,7 @@
   </section>
 
   <section class="stack">
+    <div class="riskbar" id="riskbar"></div>
     <div class="card">
       <div class="card-head"><h2>Plans</h2><button class="btn danger" id="stopAll">⛔ STOP ALL</button></div>
       <div class="table-wrap"><table>
@@ -167,6 +168,19 @@
       <button class="btn amber" id="paperBtn">Paper mode</button>
     </div>
     <pre class="out" id="connOut" hidden></pre>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Risk limits</h2></div>
+    <div class="hint">Trading day subah 5:30 IST se agle din 5:30 tak. 0 = off.</div>
+    <div class="row2">
+      <div><label>DAILY MAX LOSS (USDT)</label><input id="c_daily_max_loss" type="number" step="any" min="0"></div>
+      <div><label>MAX PLANS / DAY</label><input id="c_max_plans_per_day" type="number" min="0"></div>
+    </div>
+    <div class="hint">Aaj ka loss limit tak pahunchte hi: saare plans band + open positions square-off +
+      kal 5:30 tak naya plan block. Telegram par alert.</div>
+    <div class="btns"><button class="btn" id="riskSave">💾 Save</button><button class="btn" id="riskUnlock">🔓 Aaj ka lock hatao</button></div>
+    <pre class="out" id="riskOut" hidden></pre>
   </div>
 
   <div class="card">

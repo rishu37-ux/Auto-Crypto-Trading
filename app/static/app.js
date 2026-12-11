@@ -96,6 +96,11 @@ async function refresh() {
   const l = Object.entries(s.ltp);
   $("ltpPill").textContent = l.length ? l.map(([k, v]) => `${k}: ${fmt(v)}`).join("  ") : "LTP: –";
 
+  const r = s.risk;
+  $("riskbar").innerHTML = (r.locked ? `<div class="lock">🛑 Aaj ka daily loss limit hit: naye plans kal subah 5:30 IST tak block</div>` : "")
+    + `<span>Aaj (5:30 se): <b class="${cls(r.today_pnl)}">${fmtPnl(r.today_pnl)}</b>${r.daily_max_loss ? ` / limit <b class="neg">-${fmt(r.daily_max_loss)}</b>` : " <span class='muted'>(loss limit off)</span>"}</span>`
+    + `<span>Plans aaj: <b>${r.plans_today}</b>${r.max_plans_per_day ? " / " + r.max_plans_per_day : ""}</span>`;
+
   $("plans").innerHTML = s.plans.length ? s.plans.map(p => {
     const pnl = p.trades.reduce((a, t) => a + (t.pnl || 0), 0);
     const dots = Array.from({ length: p.max_trades }, (_, i) => `<span class="${p.trades[i]?.outcome || ""}" title="${p.trades[i]?.outcome || "pending"}"></span>`).join("");
@@ -153,6 +158,7 @@ async function loadHistory() {
 
 // ---------- settings ----------
 const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",
+  "daily_max_loss", "max_plans_per_day",
   "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path"];
 const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
 function fillCfg(c) {
@@ -181,6 +187,11 @@ $("liveBtn").onclick = async () => {
 };
 $("paperBtn").onclick = async () => {
   try { await api("/api/broker/mode", { mode: "paper" }); show("connOut", "Paper mode ON"); refresh(); } catch (e) { show("connOut", "❌ " + e.message); }
+};
+$("riskSave").onclick = async () => { try { await saveCfg(); show("riskOut", "Saved ✓"); refresh(); } catch (e) { show("riskOut", "❌ " + e.message); } };
+$("riskUnlock").onclick = async () => {
+  if (!confirm("Aaj ka loss lock hatana hai? Iske baad naye plans arm ho sakenge.")) return;
+  try { await api("/api/risk/unlock", {}); show("riskOut", "🔓 Unlocked"); refresh(); } catch (e) { show("riskOut", "❌ " + e.message); }
 };
 $("tgSave").onclick = async () => { try { await saveCfg(); show("tgOut", "Saved ✓"); } catch (e) { show("tgOut", "❌ " + e.message); } };
 $("tgTest").onclick = async () => {

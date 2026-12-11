@@ -33,6 +33,9 @@ FIELDS = {
     "order_status_path": ("SHARK_ORDER_STATUS_PATH", "/api/v1/orders/status"),
     "cancel_path": ("SHARK_CANCEL_PATH", "/api/v1/orders/cancel"),
     "candles_path": ("SHARK_CANDLES_PATH", "/api/v1/market/candles"),
+    # Risk limits (0 = off). Trading day = subah 5:30 IST (00:00 UTC) se
+    "daily_max_loss": ("DAILY_MAX_LOSS", "0"),
+    "max_plans_per_day": ("MAX_PLANS_PER_DAY", "0"),
     # Telegram alerts (BotFather se token, chat id @userinfobot se)
     "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
     "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),
@@ -62,6 +65,12 @@ class BrokerConfig:
             self.values[k] = v
         if self.values["sign_mode"] not in SIGN_MODES:
             raise ValueError(f"sign_mode {SIGN_MODES} me se hona chahiye")
+        for k in ("daily_max_loss", "max_plans_per_day"):
+            try:
+                if float(self.values[k] or 0) < 0:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"{k} 0 ya usse zyada number hona chahiye")
         if self.values["mode"] not in ("paper", "shark"):
             raise ValueError("mode paper ya shark hona chahiye")
         self.save()

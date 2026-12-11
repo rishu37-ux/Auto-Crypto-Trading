@@ -25,8 +25,10 @@ def opposite(side: str) -> str:
 
 
 class Engine:
-    def __init__(self, memory: BrainMemory, broker: Broker, poll_seconds: float = 2.0, notifier=None):
+    def __init__(self, memory: BrainMemory, broker: Broker, poll_seconds: float = 2.0, notifier=None,
+                 settings: dict | None = None):
         self.m = memory
+        self.settings = settings if settings is not None else {}  # live config (risk limits)
         self.notifier = notifier
         self._last_error: dict[int, str] = {}
         self.broker = broker
@@ -50,6 +52,7 @@ class Engine:
                           trail_r: float | None = None, tp1: float | None = None,
                           tp1_pct: float | None = None) -> dict:
         symbol, side = symbol.strip().upper(), side.strip().upper()
+        self.risk_brain_check_new_plan()
         d = self.input_brain.think(symbol, side, entry, stoploss, target, quantity, max_trades)
         if d.action != "ACCEPT":
             raise ValueError(d.reason)
@@ -77,6 +80,56 @@ class Engine:
         await self._notify(f"🟡 Plan #{plan_id} ARMED\n{side} {symbol} qty {quantity}\n"
                            f"Entry {entry} | SL {stoploss} | TP {target}\nLTP abhi {ltp}")
         return self.m.get_plan(plan_id)
+
+    # ---------- risk limits ----------
+    @staticmethod
+    def day_start(now: float | None = None) -> float:
+        """Trading day subah 5:30 IST = 00:00 UTC se shuru."""
+        now = time.time() if now is None else now
+        return now - (now % 86400)
+
+    def _num(self, key: str) -> float:
+        try:
+            return float(self.settings.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def risk_status(self) -> dict:
+        start = self.day_start()
+        day = time.strftime("%Y-%m-%d", time.gmtime(start))
+        return {
+            "day": day,
+            "day_starts_at": start,
+            "today_pnl": self.m.pnl_since(start),
+            "daily_max_loss": self._num("daily_max_loss"),
+            "plans_today": self.m.plans_since(start),
+            "max_plans_per_day": int(self._num("max_plans_per_day")),
+            "locked": self.m.kv_get("loss_lock_day") == day,
+        }
+
+    def risk_brain_check_new_plan(self) -> None:
+        r = self.risk_status()
+        if r["locked"]:
+            raise ValueError("Aaj ka daily loss limit hit ho chuka hai. Naya plan kal subah 5:30 (IST) ke baad.")
+        if r["max_plans_per_day"] and r["plans_today"] >= r["max_plans_per_day"]:
+            raise ValueError(f"Aaj ke max {r['max_plans_per_day']} plans ho chuke hain.")
+
+    async def _check_daily_loss(self) -> None:
+        r = self.risk_status()
+        if r["locked"] or not r["daily_max_loss"] or r["today_pnl"] > -r["daily_max_loss"]:
+            return
+        self.m.kv_set("loss_lock_day", r["day"])
+        plans = self.m.active_plans()
+        for p in plans:
+            await self._cancel(p["id"], True, "Daily loss limit hit")
+        self.m.remember("RiskBrain", f"Aaj ka PnL {r['today_pnl']:.4f}, limit -{r['daily_max_loss']}",
+                        f"LOCK: {len(plans)} plan band, aaj naye plans block")
+        await self._notify(f"🛑 Daily loss limit hit: aaj PnL {r['today_pnl']:.4f} (limit -{r['daily_max_loss']})\n"
+                           f"{len(plans)} plan band kiye. Kal subah 5:30 IST tak naya plan nahi.")
+
+    def unlock_today(self) -> None:
+        self.m.kv_set("loss_lock_day", None)
+        self.m.remember("RiskBrain", "Manual unlock", "Aaj ka loss lock hataya gaya")
 
     async def cancel_plan(self, plan_id: int, square_off: bool = True) -> dict:
         async with self._lock:
@@ -156,6 +209,11 @@ class Engine:
                         self._last_error[plan["id"]] = msg
                         self.m.remember("Engine", f"Error on plan #{plan['id']}", f"Retry next tick: {msg}", plan["id"])
                         await self._notify(f"⚠️ Plan #{plan['id']} error (bot retry kar raha hai): {msg[:300]}")
+            try:
+                await self._check_daily_loss()
+            except Exception as e:
+                log.exception("risk check failed")
+                self.m.remember("RiskBrain", "Risk check error", str(e))
 
     async def _process(self, plan: dict, ltp: float):
         if plan["status"] == "ARMED":

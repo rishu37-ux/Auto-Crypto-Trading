@@ -235,6 +235,15 @@ class BrainMemory:
             "plans_by_status": {r["status"]: r["c"] for r in plans},
         }
 
+    def pnl_since(self, ts: float) -> float:
+        """Closed trades ka PnL + open trades ka booked (partial) PnL."""
+        closed = self._one("SELECT COALESCE(SUM(pnl),0) s FROM trades WHERE outcome != 'OPEN' AND exit_time >= ?", (ts,))
+        partial = self._one("SELECT COALESCE(SUM(realized_pnl),0) s FROM trades WHERE outcome = 'OPEN'")
+        return closed["s"] + partial["s"]
+
+    def plans_since(self, ts: float) -> int:
+        return self._one("SELECT COUNT(*) c FROM plans WHERE created_at >= ?", (ts,))["c"]
+
     def history(self, limit: int = 200) -> list[dict]:
         return self._all("""SELECT t.*, p.symbol, p.side, p.entry AS plan_entry, p.stoploss, p.target
                             FROM trades t JOIN plans p ON p.id = t.plan_id
