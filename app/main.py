@@ -20,6 +20,7 @@ from .brokers.shark import SharkBroker
 from .engine import Engine
 from .memory import BrainMemory
 from .notifier import Notifier
+from .price_stream import PriceStream
 from .symbols import POPULAR_SYMBOLS
 
 
@@ -52,12 +53,17 @@ def _initial_broker():
 notifier = Notifier(config.values)
 engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")), notifier,
                 settings=config.values)
+stream = PriceStream(config.values)
+engine.attach_stream(stream)
+WS_FIELDS = ("ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key")
 
 
 @asynccontextmanager
 async def lifespan(_app):
     engine.start()
+    stream.start()
     yield
+    await stream.stop()
     await engine.stop()
 
 
@@ -118,6 +124,10 @@ class ConfigIn(BaseModel):
     cancel_path: str | None = None
     candles_path: str | None = None
     daily_max_loss: str | None = None
+    ws_url: str | None = None
+    ws_subscribe: str | None = None
+    ws_symbol_key: str | None = None
+    ws_price_key: str | None = None
     max_plans_per_day: str | None = None
     telegram_token: str | None = None
     telegram_chat_id: str | None = None
@@ -133,7 +143,8 @@ def get_config():
 
 
 @app.post("/api/broker/config", dependencies=[Depends(auth)])
-def save_config(c: ConfigIn):
+async def save_config(c: ConfigIn):
+    before = [config.get(k) for k in WS_FIELDS]
     try:
         config.update(c.model_dump())
     except ValueError as e:
@@ -143,6 +154,8 @@ def save_config(c: ConfigIn):
     if engine.broker is not paper:
         engine.broker.protective = flag
     memory.remember("Engine", "Settings saved", f"Saved (secret masked), broker SL/TP {'ON' if flag else 'OFF'}")
+    if before != [config.get(k) for k in WS_FIELDS]:
+        await stream.restart()
     return {**config.masked(), "active": engine.broker.name}
 
 
@@ -176,6 +189,7 @@ async def set_mode(m: ModeIn):
         if new is not engine.broker:
             await engine.set_broker(new)
         config.update({"mode": m.mode})
+        await stream.restart()
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     return {"active": engine.broker.name}
@@ -192,6 +206,7 @@ def state():
         "plans": plans,
         "brain_log": memory.recall(limit=100),
         "risk": engine.risk_status(),
+        "stream": stream.status(),
     }
 
 

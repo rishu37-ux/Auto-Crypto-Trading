@@ -33,6 +33,11 @@ FIELDS = {
     "order_status_path": ("SHARK_ORDER_STATUS_PATH", "/api/v1/orders/status"),
     "cancel_path": ("SHARK_CANCEL_PATH", "/api/v1/orders/cancel"),
     "candles_path": ("SHARK_CANDLES_PATH", "/api/v1/market/candles"),
+    # Real-time price (WebSocket). Khaali = REST polling
+    "ws_url": ("SHARK_WS_URL", ""),
+    "ws_subscribe": ("SHARK_WS_SUBSCRIBE", '{"type":"subscribe","channel":"ticker","symbol":"{symbol}"}'),
+    "ws_symbol_key": ("SHARK_WS_SYMBOL_KEY", "symbol"),
+    "ws_price_key": ("SHARK_WS_PRICE_KEY", "last_price"),
     # Risk limits (0 = off). Trading day = subah 5:30 IST (00:00 UTC) se
     "daily_max_loss": ("DAILY_MAX_LOSS", "0"),
     "max_plans_per_day": ("MAX_PLANS_PER_DAY", "0"),

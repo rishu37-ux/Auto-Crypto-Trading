@@ -95,6 +95,9 @@ async function refresh() {
   $("connState").innerHTML = s.broker === "shark" ? '<span class="dot ok"></span>LIVE' : '<span class="dot"></span>Paper mode';
   const l = Object.entries(s.ltp);
   $("ltpPill").textContent = l.length ? l.map(([k, v]) => `${k}: ${fmt(v)}`).join("  ") : "LTP: –";
+  const st = s.stream;
+  $("ltpPill").title = st.enabled ? (st.connected ? "Real-time (WebSocket)" : "WebSocket disconnected, polling: " + st.error) : "2 sec polling";
+  $("ltpPill").textContent = (st.enabled ? (st.connected ? "⚡ " : "⚠️ ") : "") + $("ltpPill").textContent;
 
   const r = s.risk;
   $("riskbar").innerHTML = (r.locked ? `<div class="lock">🛑 Aaj ka daily loss limit hit: naye plans kal subah 5:30 IST tak block</div>` : "")
@@ -158,7 +161,7 @@ async function loadHistory() {
 
 // ---------- settings ----------
 const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",
-  "daily_max_loss", "max_plans_per_day",
+  "daily_max_loss", "max_plans_per_day", "ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key",
   "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path"];
 const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
 function fillCfg(c) {

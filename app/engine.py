@@ -39,6 +39,10 @@ class Engine:
         self.repeat_brain = RepeatBrain(memory)
         self.trail_brain = TrailBrain()
         self.last_ltp: dict[str, float] = {}
+        self.stream = None           # optional PriceStream (WebSocket)
+        self.min_tick_gap = 0.5      # WebSocket ticks par bhi REST calls ki limit
+        self._wake: asyncio.Event | None = None
+        self._watch: set[str] = set()
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
 
@@ -56,7 +60,7 @@ class Engine:
         d = self.input_brain.think(symbol, side, entry, stoploss, target, quantity, max_trades)
         if d.action != "ACCEPT":
             raise ValueError(d.reason)
-        ltp = await self.broker.get_ltp(symbol)
+        ltp = await self._price(symbol)
         if valid_hours is not None and valid_hours <= 0:
             raise ValueError("valid_hours 0 se zyada hona chahiye")
         expires_at = time.time() + valid_hours * 3600 if valid_hours else None
@@ -174,6 +178,22 @@ class Engine:
             if hasattr(old, "close"):
                 await old.close()
 
+    # ---------- real-time price ----------
+    def attach_stream(self, stream) -> None:
+        self.stream = stream
+        stream.on_price = self._on_price
+
+    def _on_price(self, symbol: str, price: float) -> None:
+        if symbol in self._watch and self._wake is not None:
+            self._wake.set()  # loop ko turant jagao
+
+    async def _price(self, symbol: str) -> float:
+        if self.stream is not None and self.stream.enabled:
+            p = self.stream.get(symbol)
+            if p is not None:
+                return p
+        return await self.broker.get_ltp(symbol)
+
     def start(self):
         if not self._task:
             self._task = asyncio.create_task(self._run())
@@ -185,20 +205,38 @@ class Engine:
 
     # ---------- loop ----------
     async def _run(self):
-        self.m.remember("Engine", "Engine start", f"Broker={self.broker.name}, poll={self.poll}s")
+        self.m.remember("Engine", "Engine start", f"Broker={self.broker.name}, poll={self.poll}s"
+                        + (", WebSocket ON" if self.stream is not None and self.stream.enabled else ""))
+        self._wake = asyncio.Event()
         while True:
+            started = time.monotonic()
             try:
                 await self.tick()
             except Exception as e:  # loop kabhi band nahi hona chahiye
                 log.exception("tick failed")
                 self.m.remember("Engine", "Tick error", str(e))
-            await asyncio.sleep(self.poll)
+            # agla tick: naya WebSocket price aate hi, warna poll interval par
+            self._wake.clear()
+            try:
+                await asyncio.wait_for(self._wake.wait(), self.poll)
+            except asyncio.TimeoutError:
+                pass
+            gap = self.min_tick_gap - (time.monotonic() - started)
+            if gap > 0:
+                await asyncio.sleep(gap)
 
     async def tick(self):
         async with self._lock:
-            for plan in self.m.active_plans():
+            plans = self.m.active_plans()
+            self._watch = {p["symbol"] for p in plans}
+            if self.stream is not None and self.stream.enabled:
                 try:
-                    ltp = await self.broker.get_ltp(plan["symbol"])
+                    await self.stream.want(self._watch)
+                except Exception as e:
+                    log.warning("stream subscribe failed: %s", e)
+            for plan in plans:
+                try:
+                    ltp = await self._price(plan["symbol"])
                     self.last_ltp[plan["symbol"]] = ltp
                     await self._process(plan, ltp)
                     self._last_error.pop(plan["id"], None)
