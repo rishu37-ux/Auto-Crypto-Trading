@@ -50,13 +50,18 @@
           <select id="valid_hours"><option value="">No limit</option><option value="4">4 ghante</option><option value="8">8 ghante</option><option value="12">12 ghante</option><option value="24" selected>24 ghante</option></select></div>
       </div>
       <details id="smart">
-        <summary>Smart exit (optional): breakeven, trailing SL</summary>
+        <summary>Smart exit (optional): partial booking, breakeven, trailing SL</summary>
+        <div class="row2">
+          <div><label>TP1 (partial booking)</label><input id="tp1" type="number" step="any" placeholder="Entry aur Target ke beech"></div>
+          <div><label>TP1 PAR BOOK %</label><input id="tp1_pct" type="number" step="any" value="50"></div>
+        </div>
         <div class="row2">
           <div><label>BREAKEVEN AT (R)</label><input id="breakeven_r" type="number" step="any" placeholder="e.g. 1"></div>
           <div><label>TRAILING SL (R)</label><input id="trail_r" type="number" step="any" placeholder="e.g. 1.5"></div>
         </div>
         <div class="hint">R = Entry se SL ki doori. Breakeven 1 = price 1R favour me jate hi SL entry par.
-          Trailing 1.5 = SL best price se 1.5R peeche chalega (sirf aage). Exchange ka SL order bhi saath me badlega.</div>
+          Trailing 1.5 = SL best price se 1.5R peeche chalega (sirf aage). TP1 hit hote hi baaki qty ka SL entry par.
+          Exchange ka SL order bhi saath me badlega.</div>
       </details>
       <div class="preview" id="preview">Entry / SL / Target bharo…</div>
       <button class="btn primary" id="go">Arm order 🚀</button>

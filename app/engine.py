@@ -47,7 +47,8 @@ class Engine:
 
     async def create_plan(self, symbol, side, entry, stoploss, target, quantity, max_trades=3,
                           valid_hours: float | None = None, breakeven_r: float | None = None,
-                          trail_r: float | None = None) -> dict:
+                          trail_r: float | None = None, tp1: float | None = None,
+                          tp1_pct: float | None = None) -> dict:
         symbol, side = symbol.strip().upper(), side.strip().upper()
         d = self.input_brain.think(symbol, side, entry, stoploss, target, quantity, max_trades)
         if d.action != "ACCEPT":
@@ -59,8 +60,15 @@ class Engine:
         for name, v in (("breakeven_r", breakeven_r), ("trail_r", trail_r)):
             if v is not None and v <= 0:
                 raise ValueError(f"{name} 0 se zyada hona chahiye (ya khaali chhodo)")
+        if tp1:
+            tp1_pct = tp1_pct or 50
+            if not (entry < tp1 < target if side == "BUY" else target < tp1 < entry):
+                raise ValueError("TP1 entry aur TARGET ke beech hona chahiye")
+            if not 0 < tp1_pct < 100:
+                raise ValueError("TP1 % 1 se 99 ke beech")
         plan_id = self.m.create_plan(symbol, side, entry, stoploss, target, quantity, max_trades, expires_at)
-        self.m.update_plan(plan_id, breakeven_r=breakeven_r or None, trail_r=trail_r or None)
+        self.m.update_plan(plan_id, breakeven_r=breakeven_r or None, trail_r=trail_r or None,
+                           tp1=tp1 or None, tp1_pct=tp1_pct if tp1 else None)
         direction = EntryBrain.direction(entry, ltp)
         self.m.update_plan(plan_id, trigger_dir=direction)
         self.m.remember("Engine", f"Plan #{plan_id} armed, LTP {ltp}",
@@ -187,14 +195,18 @@ class Engine:
         """Exchange par stop + target orders. Fail ho to bot khud monitor karta rahega."""
         exit_side = opposite(plan["side"])
         qty = trade["qty_open"]
+        q1 = self._tp1_qty(plan, trade)
         ids = {}
         try:
             ids["sl_order_id"] = await self.broker.stop_order(plan["symbol"], exit_side, qty, trade["current_sl"])
-            ids["tp_order_id"] = await self.broker.take_profit_order(plan["symbol"], exit_side, qty, plan["target"])
+            ids["tp_order_id"] = await self.broker.take_profit_order(plan["symbol"], exit_side, qty - q1, plan["target"])
+            if q1:
+                ids["tp1_order_id"] = await self.broker.take_profit_order(plan["symbol"], exit_side, q1, plan["tp1"])
             self.m.update_trade(trade["id"], **ids)
             self.m.remember("ProtectionAgent", f"Trade #{trade['trade_no']} broker par SL/TP",
                             f"SL order {ids['sl_order_id']} @ {trade['current_sl']}, "
-                            f"TP order {ids['tp_order_id']} @ {plan['target']}", plan["id"])
+                            f"TP order {ids['tp_order_id']} @ {plan['target']}"
+                            + (f", TP1 order {ids['tp1_order_id']} @ {plan['tp1']} ({q1})" if q1 else ""), plan["id"])
             return "\n🛡️ SL/TP exchange par bhi laga diya"
         except Exception as e:
             if ids:
@@ -229,7 +241,13 @@ class Engine:
 
     # ---------- open trade management ----------
     async def _manage(self, plan: dict, trade: dict, ltp: float):
-        # 1) Exchange ne pehle hi SL/TP fill kar diya?
+        # 1) Partial booking (TP1) - sabse pehle, taki baaki qty sahi rahe
+        filled = await self._tp1(plan, trade, ltp)
+        if filled:
+            await self._finish(plan, trade, *filled, ltp)
+            return
+        trade = self.m.open_trade_for(plan["id"])
+        # 2) Exchange ne pehle hi SL/TP fill kar diya?
         if trade.get("sl_order_id") or trade.get("tp_order_id"):
             filled = await self._protective_fill(plan, trade)
             if filled:
@@ -239,13 +257,13 @@ class Engine:
                                 f"Trade #{trade['trade_no']} exit @ {price} (order {oid})", plan["id"])
                 await self._finish(plan, trade, outcome, price, oid, ltp)
                 return
-        # 2) Trailing SL / breakeven: SL ko profit ki taraf khiskao
+        # 3) Trailing SL / breakeven: SL ko profit ki taraf khiskao
         filled = await self._trail(plan, trade, ltp)
         if filled:
             await self._finish(plan, trade, *filled, ltp)
             return
         trade = self.m.open_trade_for(plan["id"])
-        # 3) Bot ka backup check (LTP se)
+        # 4) Bot ka backup check (LTP se)
         d = self.exit_brain.think(plan, ltp, trade)
         if d.action == "HOLD":
             return
@@ -260,6 +278,56 @@ class Engine:
         self.m.remember("OrderAgent", f"Exit {opposite(plan['side'])} market order",
                         f"Trade #{trade['trade_no']} {d.action} @ {res.avg_price}", plan["id"])
         await self._finish(plan, trade, d.action, res.avg_price, res.order_id, ltp)
+
+    @staticmethod
+    def _tp1_qty(plan: dict, trade: dict) -> float:
+        if not plan.get("tp1") or trade.get("tp1_done"):
+            return 0
+        return round(trade["qty"] * plan["tp1_pct"] / 100, 8)
+
+    async def _tp1(self, plan: dict, trade: dict, ltp: float):
+        """TP1 par partial booking. Return: remaining position ka exit (agar SL saath me fill hua)."""
+        q1 = self._tp1_qty(plan, trade)
+        if not q1:
+            return None
+        buy = plan["side"] == "BUY"
+        fill = None
+        oid = trade.get("tp1_order_id")
+        if oid:
+            st = await self.broker.order_status(plan["symbol"], oid)
+            if st.status == "FILLED":
+                fill = (st.avg_price or plan["tp1"], oid)
+        crossed = ltp >= plan["tp1"] if buy else ltp <= plan["tp1"]
+        if not fill and crossed:
+            if oid:
+                try:
+                    await self.broker.cancel_order(plan["symbol"], oid)
+                except Exception as e:
+                    self.m.remember("ProtectionAgent", f"TP1 order {oid} cancel fail", str(e), plan["id"])
+                st = await self.broker.order_status(plan["symbol"], oid)
+                if st.status == "FILLED":
+                    fill = (st.avg_price or plan["tp1"], oid)
+            if not fill:
+                res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), q1)
+                fill = (res.avg_price, res.order_id)
+        if not fill:
+            return None
+        price, oid = fill
+        part = self._pnl(plan, trade["entry_fill"], price, q1)
+        left = round(trade["qty_open"] - q1, 8)
+        be = trade["entry_fill"]
+        better = be > trade["current_sl"] if buy else be < trade["current_sl"]
+        new_sl = be if better else trade["current_sl"]
+        self.m.update_trade(trade["id"], tp1_done=1, tp1_order_id=None, qty_open=left,
+                            realized_pnl=(trade.get("realized_pnl") or 0) + part, current_sl=new_sl)
+        self.m.remember("PartialBrain", f"TP1 {plan['tp1']} hit, {q1} book @ {price}",
+                        f"PnL {part:.4f} book; baaki {left} target tak, SL -> {new_sl} (breakeven)", plan["id"])
+        await self._notify(f"💰 Plan #{plan['id']} trade #{trade['trade_no']}: TP1 par {q1} book @ {price} "
+                           f"(PnL {part:.4f})\nBaaki {left} target {plan['target']} tak, SL → {new_sl}")
+        trade = self.m.get_trade(trade["id"])
+        if trade.get("sl_order_id"):
+            return await self._replace_stop(plan, trade)  # nayi qty + breakeven price
+        return None
 
     async def _trail(self, plan: dict, trade: dict, ltp: float):
         if not (plan.get("breakeven_r") or plan.get("trail_r")):
@@ -303,6 +371,8 @@ class Engine:
         trade = self.m.get_trade(trade["id"]) or trade
         if outcome == "STOPLOSS" and trade.get("current_sl") not in (None, plan["stoploss"]):
             outcome = "TRAILING"  # SL khisak chuka tha (breakeven / trailing)
+        if trade.get("tp1_done") and outcome != "TARGET":
+            outcome = "PARTIAL"   # TP1 book ho chuka tha, baaki SL/breakeven par nikla
         pnl = (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], price, trade["qty_open"])
         self.m.close_trade(trade["id"], order_id, price, outcome, pnl)
         self.m.update_trade(trade["id"], qty_open=0)

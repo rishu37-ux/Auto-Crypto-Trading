@@ -64,8 +64,10 @@ $("go").onclick = async () => {
     quantity: +$("quantity").value, max_trades: +$("max_trades").value,
     valid_hours: $("valid_hours").value ? +$("valid_hours").value : null,
     breakeven_r: $("breakeven_r").value ? +$("breakeven_r").value : null,
-    trail_r: $("trail_r").value ? +$("trail_r").value : null };
-  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}\n\nArm karein?`)) return;
+    trail_r: $("trail_r").value ? +$("trail_r").value : null,
+    tp1: $("tp1").value ? +$("tp1").value : null,
+    tp1_pct: $("tp1").value ? +$("tp1_pct").value : null };
+  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}${body.tp1 ? "  TP1 " + body.tp1 + " (" + body.tp1_pct + "%)" : ""}\n\nArm karein?`)) return;
   try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
 };
 
