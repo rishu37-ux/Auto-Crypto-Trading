@@ -23,6 +23,8 @@ HELP = """🤖 Commands
 /arm BTCUSDT BUY 100 95 110 0.01 [max_trades] [valid_hours]
 /cancel 12 - plan #12 cancel (position square-off)
 /stopall - sab band (kill switch)
+/lessons - bot ne trades se kya seekha
+/review - kal ka daily review
 /confirm 1234 - upar wale command ko confirm karo"""
 
 
@@ -82,9 +84,14 @@ class TelegramCommander:
                 d = self.engine.input_brain.think(sym, side, entry, sl, tp, qty, mt)
                 if d.action != "ACCEPT":
                     return "❌ " + d.reason
+                summary = f"{side} {sym} @ {entry} SL {sl} TP {tp} qty {qty}, max {mt}"
+                _, coach = await self.engine.assess(sym, side, entry, sl, tp)
+                if coach and coach.get("blocked"):
+                    return "⛔ Aapka rule ye plan rok raha hai: " + "; ".join(coach["blocked"])
+                if coach and coach.get("messages"):
+                    summary += "\n🧠 Coach:\n" + "\n".join(x["text"] for x in coach["messages"][:4])
                 return self._ask("arm", dict(symbol=sym, side=side, entry=entry, stoploss=sl, target=tp,
-                                            quantity=qty, max_trades=mt, valid_hours=vh),
-                                 f"{side} {sym} @ {entry} SL {sl} TP {tp} qty {qty}, max {mt}")
+                                            quantity=qty, max_trades=mt, valid_hours=vh), summary)
             if cmd == "/cancel":
                 if not args or not args[0].lstrip("#").isdigit():
                     return "Use: /cancel 12"
@@ -94,6 +101,22 @@ class TelegramCommander:
                 return self._ask("cancel", {"plan_id": pid}, f"Plan #{pid} cancel + square-off")
             if cmd == "/stopall":
                 return self._ask("stopall", {}, f"STOP ALL: {len(m.active_plans())} active plan band")
+            if cmd == "/lessons":
+                L = getattr(self.engine, "learner", None)
+                if L is None:
+                    return "Learning band hai"
+                rows = L.lessons()[:8]
+                if not rows:
+                    return (f"🧠 Abhi koi pakka sabak nahi. Journal me {len(L.journal())} trades; "
+                            f"kam se kam {L.min_samples} milte-julte trades chahiye.")
+                icon = {"mistake": "⚠️", "positive": "✅"}
+                return "🧠 Sabak:\n" + "\n".join(
+                    f"{'⛔ RULE ' if r['status'] == 'enforced' else ''}{icon.get(r['kind'], '•')} {r['title']} "
+                    f"({r['n']} trades, {r['avg_r']:+.2f}R, {r['conf']})" for r in rows)
+            if cmd == "/review":
+                L = getattr(self.engine, "learner", None)
+                rows = L.reviews(1) if L else []
+                return rows[0]["text"] if rows else "Abhi koi daily review nahi bana (roz 5:30 IST ke baad banta hai)"
             if cmd == "/confirm":
                 return await self._confirm(args[0] if args else "")
             return "Anjaan command. /help"

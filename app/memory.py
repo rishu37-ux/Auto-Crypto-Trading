@@ -64,6 +64,7 @@ PLAN_EXTRA = {
     "trail_r": "REAL",       # trailing SL: best price se itne R peeche
     "tp1": "REAL",           # partial booking level
     "tp1_pct": "REAL",       # TP1 par kitna % quantity book
+    "context": "TEXT",       # plan ke waqt market ki halat (learning ke liye)
 }
 TRADE_EXTRA = {
     "qty": "REAL",

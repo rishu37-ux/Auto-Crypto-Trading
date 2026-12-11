@@ -17,6 +17,11 @@ aur **stoploss hit hone par order repeat** (max 3 trades).
 - **Telegram:** har step ka alert + commands (/status, /arm, /cancel, /stopall ... `/confirm` code ke saath).
 - **Login + 2FA + users:** admin / viewer roles, Google Authenticator, audit log, brute-force lock.
 - **Mobile app (PWA):** phone browser me "Add to Home Screen".
+- **Adaptive learning (🧠 Learning tab):** JournalBrain har trade ka context likhta hai, LearningBrain
+  galtiyan / achhe patterns dhoondhta hai (sirf kaafi trades aur statistically pakka fark ho tab),
+  CoachBrain naye plan se pehle sabak dikhata hai, ReviewBrain roz 5:30 IST review, TunerBrain
+  walk-forward se behtar R:R / SL / valid-time dhoondhta hai. **Kuch bhi apne aap live par lagu nahi
+  hota:** galti ko aap "Rule" banao tabhi wo pattern block hota hai; tuner ki setting aap Apply karo tabhi.
 
 ## Repeat rules
 | Situation | Kya hoga |
@@ -36,8 +41,10 @@ Dashboard (browser) ──► FastAPI ──► Engine (24x7 loop, har 2 sec)
      ExitBrain    (Step 3: SL ya TARGET hit?)
      RepeatBrain  (Step 4: repeat ya band?)
      OrderAgent   (broker par market order)
+     JournalBrain → LearningBrain → CoachBrain   (seekhna, sabak, plan se pehle salah)
+     ReviewBrain  (roz 5:30 IST)   TunerBrain (walk-forward setting test)
                                       │
-                    Main Brain Memory (SQLite: plans, trades, brain_log)
+                    Main Brain Memory (SQLite: plans, trades, brain_log, journal, lessons, reviews)
                                       │
                     Broker: Paper (test) | Shark Exchange (live)
 ```

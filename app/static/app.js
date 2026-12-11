@@ -23,6 +23,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + tab));
   if (tab === "history") loadHistory();
   if (tab === "settings") loadCfg();
+  if (tab === "learning") { loadLearning(); loadCfg(); }
 });
 
 // ---------- trade form ----------
@@ -42,12 +43,12 @@ $("ltpBtn").onclick = async () => {
   catch (e) { $("ltpHint").textContent = "❌ " + e.message; }
 };
 
-let lastSuggest = null;
+let lastSuggest = null, cfgAtr = null;
 $("suggestBtn").onclick = async () => {
   const box = $("suggestBox");
   box.hidden = false; box.innerHTML = "Candles dekh raha hoon…";
   try {
-    const s = await api(`/api/suggest?symbol=${encodeURIComponent($("symbol").value.trim().toUpperCase())}&rr=${+$("rr").value || 2}`);
+    const s = await api(`/api/suggest?symbol=${encodeURIComponent($("symbol").value.trim().toUpperCase())}&rr=${+$("rr").value || 2}${cfgAtr ? "&atr_mult=" + cfgAtr : ""}`);
     lastSuggest = s;
     const p = s.prev, row = (k, o) => `<tr class="${s.recommended === k ? "rec" : ""}"><td class="${k === "BUY" ? "pos" : "neg"}">${k}${s.recommended === k ? " ★" : ""}</td>
       <td class="num">${fmt(o.entry)}</td><td class="num">${fmt(o.stoploss)}</td><td class="num">${fmt(o.target)}</td>
@@ -92,7 +93,15 @@ $("go").onclick = async () => {
     trail_r: $("trail_r").value ? +$("trail_r").value : null,
     tp1: $("tp1").value ? +$("tp1").value : null,
     tp1_pct: $("tp1").value ? +$("tp1_pct").value : null };
-  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}${body.tp1 ? "  TP1 " + body.tp1 + " (" + body.tp1_pct + "%)" : ""}\n\nArm karein?`)) return;
+  const smart = !!(body.tp1 || body.breakeven_r || body.trail_r);
+  let coachTxt = "";
+  try {
+    const c = await api("/api/coach", { symbol: body.symbol, side, entry: body.entry, stoploss: body.stoploss, target: body.target, smart_exit: smart });
+    showCoach(c);
+    if (c.blocked && c.blocked.length) { $("err").textContent = "⛔ Aapka rule ye plan rok raha hai: " + c.blocked.join("; "); return; }
+    coachTxt = coachText(c);
+  } catch (e) {}
+  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}${body.tp1 ? "  TP1 " + body.tp1 + " (" + body.tp1_pct + "%)" : ""}${coachTxt ? "\n\n🧠 Coach:\n" + coachTxt : ""}\n\nArm karein?`)) return;
   try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
 };
 
@@ -109,6 +118,25 @@ $("stopAll").onclick = async () => {
 async function cancelPlan(id) {
   if (!confirm(`Plan #${id} cancel karein? Open position ho to market pe square-off hogi.`)) return;
   try { await api(`/api/plans/${id}/cancel`, {}); refresh(); } catch (e) { alert(e.message); }
+}
+
+// ---------- CoachBrain ----------
+function coachText(c) {
+  if (!c || !c.enabled) return "";
+  const lines = c.messages.slice(0, 4).map(m => m.text);
+  if (c.similar) lines.push(`Aise ${c.similar.n} purane trades: avg ${c.similar.avg_r.toFixed(2)}R, win ${Math.round(c.similar.win_rate)}% (${c.similar.note})`);
+  return lines.join("\n");
+}
+function showCoach(c) {
+  const box = $("coachBox");
+  if (!c || !c.enabled || (!c.messages.length && !c.similar)) {
+    box.hidden = !(c && c.enabled);
+    box.innerHTML = c && c.enabled ? `<span class="muted">🧠 Coach: is tarah ke setup ka abhi koi sabak nahi (journal ${c.journal_size} trades)</span>` : "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = "<b>🧠 Coach</b>" + c.messages.map(m => `<div class="${m.kind === "mistake" ? "neg" : "pos"}">${esc(m.text)}</div>`).join("")
+    + (c.similar ? `<div class="muted">Aise ${c.similar.n} purane trades: avg <b class="${cls(c.similar.avg_r)}">${c.similar.avg_r.toFixed(2)}R</b>, win ${Math.round(c.similar.win_rate)}% (${esc(c.similar.note)})</div>` : "");
 }
 
 // ---------- live state ----------
@@ -212,16 +240,92 @@ $("btRun").onclick = async () => {
   $("btRun").disabled = false; $("btRun").textContent = "▶ Run backtest";
 };
 
+// ---------- learning ----------
+const KIND = { mistake: ["⚠️", "Galti"], positive: ["✅", "Achha"] };
+async function loadLearning() {
+  let d;
+  try { d = await api("/api/learning"); } catch (e) { return; }
+  const act = d.lessons.filter(l => l.status === "active" || l.status === "enforced");
+  $("lnTiles").innerHTML = tile("Journal", d.journal_used, `seekhne me (${d.journal_total} kul, ${d.learn_from === "all" ? "live+paper" : "sirf live"})`)
+    + tile("Sabak", act.length, `${act.filter(l => l.kind === "mistake").length} galti · ${act.filter(l => l.kind === "positive").length} achhe`)
+    + tile("Rules", d.lessons.filter(l => l.status === "enforced").length, "aapne banaye", "neg");
+  $("lnCount").textContent = d.enabled ? `kam se kam ${d.min_samples} trades / pattern` : "Learning OFF";
+  $("tnCurrent").textContent = `Abhi: R:R ${d.tuning.rr} · SL ATR x${d.tuning.atr_mult} · valid ${d.tuning.valid_hours}h (suggest + default)`;
+  const order = { enforced: 0, active: 1, faded: 2, dismissed: 3 };
+  const ls = d.lessons.slice().sort((a, b) => order[a.status] - order[b.status]);
+  $("lessons").innerHTML = ls.length ? ls.map(l => {
+    const [ic, word] = KIND[l.kind] || ["•", l.kind];
+    const canRule = l.kind === "mistake" && !l.key.startsWith("process:");
+    const k = encodeURIComponent(l.key);
+    const btn = (st, label, c = "") => `<button class="btn ${c}" onclick="lessonStatus('${k}','${st}')">${label}</button>`;
+    const btns = l.status === "enforced" ? btn("active", "Rule hatao")
+      : l.status === "dismissed" || l.status === "faded" ? btn("active", "Wapas lao")
+      : (canRule ? btn("enforced", "⛔ Rule banao", "danger") : "") + btn("dismissed", "Hatao");
+    return `<div class="lesson ${l.kind} ${l.status}">
+      <div class="lh"><b>${ic} ${esc(l.title)}</b>${l.status === "enforced" ? ' <span class="tag red">RULE</span>' : ""}${l.status === "faded" ? ' <span class="tag">ab nahi dikhta</span>' : ""}${l.status === "dismissed" ? ' <span class="tag">hataya</span>' : ""}</div>
+      <div>${esc(l.detail)}</div>
+      <div class="muted">${word} · ${l.n} trades · avg <span class="${cls(l.avg_r)}">${(+l.avg_r).toFixed(2)}R</span> · win ${Math.round(l.win_rate)}% · bharosa: ${l.conf}</div>
+      <div class="lbtn admin-only">${btns}</div></div>`;
+  }).join("") : `<div class="empty">Abhi koi sabak nahi. Har pattern ke liye kam se kam ${d.min_samples} band trades chahiye
+     (journal: ${d.journal_used}). Jaise-jaise trades honge, brains seekhte jayenge.</div>`;
+  $("reviews").innerHTML = d.reviews.length ? d.reviews.map(r => `<div><pre class="out" style="max-height:none">${esc(r.text)}</pre></div>`).join("")
+    : `<div class="empty">Pehla review kal subah 5:30 IST ke baad banega.</div>`;
+  $("journal").innerHTML = d.recent.length ? d.recent.map(x => `<tr><td>${time(x.closed_at)}</td><td>${esc(x.symbol)}</td>
+    <td class="${x.side === "BUY" ? "pos" : "neg"}">${x.side}</td><td>${x.trade_no}</td><td class="${x.outcome}">${x.outcome}</td>
+    <td class="num ${cls(x.r)}">${(+x.r).toFixed(2)}</td><td class="num">${x.mfe_r == null ? "–" : (+x.mfe_r).toFixed(2)}</td>
+    <td>${x.trend_aligned == null ? "–" : x.trend_aligned ? "saath" : "ulta"}</td><td class="muted">${esc(x.mode)}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="empty">Journal khaali hai</td></tr>`;
+}
+async function lessonStatus(k, st) {
+  if (st === "enforced" && !confirm("Rule banane ke baad is pattern wale naye plans arm nahi honge (dashboard aur Telegram dono). Pakka?")) return;
+  try { await api(`/api/learning/lessons/${k}/status`, { status: st }); loadLearning(); } catch (e) { show("lnOut", "❌ " + e.message); }
+}
+$("lnSave").onclick = async () => { try { await saveCfg(); show("lnOut", "Saved ✓"); loadLearning(); } catch (e) { show("lnOut", "❌ " + e.message); } };
+$("lnRelearn").onclick = async () => {
+  try { const r = await api("/api/learning/relearn", {}); show("lnOut", r.new.length ? `🧠 ${r.new.length} naye sabak` : "Kuch naya nahi mila"); loadLearning(); }
+  catch (e) { show("lnOut", "❌ " + e.message); }
+};
+let lastTune = null;
+$("tnRun").onclick = async () => {
+  $("tnErr").textContent = ""; $("tnRun").disabled = true; $("tnRun").textContent = "Test kar raha hoon…";
+  try {
+    const r = lastTune = await api("/api/learning/tune", { symbol: $("tn_symbol").value.trim().toUpperCase(), days: +$("tn_days").value, mode: $("tn_mode").value });
+    const row = (name, x) => `<tr><td>${name}</td><td>${x.rr}</td><td>${x.atr_mult}</td><td>${x.valid_hours}h</td>
+      <td class="num ${cls(x.train.r_per_plan)}">${x.train.r_per_plan.toFixed(2)}</td><td class="num ${cls(x.test.r_per_plan)}">${x.test.r_per_plan.toFixed(2)}</td><td class="num">${x.test.triggered}</td></tr>`;
+    $("tnOut").innerHTML = `<div class="hint">${esc(r.source)} · test period ${esc(r.split_day)} se</div>
+      <div class="table-wrap"><table><thead><tr><th></th><th>R:R</th><th>SL ATR</th><th>Valid</th><th title="Train R/plan">Train</th><th title="Test R/plan (naya data)">Test</th><th title="Test period me trades">N</th></tr></thead>
+      <tbody>${row("Abhi", r.current)}${row("Best (train)", r.best)}</tbody></table></div>
+      <div class="coach ${r.recommend ? "" : "warn"}" style="margin-top:8px">${r.recommend ? "✅ " : "ℹ️ "}${esc(r.verdict)}</div>
+      ${r.recommend ? `<button class="btn green admin-only" style="margin-top:8px;width:100%" onclick="applyTune()">Apply: R:R ${r.best.rr}, SL ATR x${r.best.atr_mult}, valid ${r.best.valid_hours}h</button>` : ""}`;
+  } catch (e) { $("tnErr").textContent = e.message; }
+  $("tnRun").disabled = false; $("tnRun").textContent = "🔍 Behtar setting dhoondo";
+};
+async function applyTune() {
+  const b = lastTune.best;
+  if (!confirm(`Suggest ki default setting badlegi: R:R ${b.rr}, SL ATR x${b.atr_mult}, valid ${b.valid_hours}h.\nChal rahe plans par asar nahi. Apply?`)) return;
+  try { await api("/api/learning/apply", { rr: b.rr, atr_mult: b.atr_mult, valid_hours: b.valid_hours }); show("lnOut", "✅ Apply ho gaya"); loadCfg(); loadLearning(); }
+  catch (e) { $("tnErr").textContent = e.message; }
+}
+
 // ---------- settings ----------
 const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",
   "daily_max_loss", "max_plans_per_day", "ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key",
-  "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path"];
+  "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path",
+  "learning_mode", "learn_min_samples", "learn_from"];
+let cfgApplied = false;
 const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
 function fillCfg(c) {
   CFG.forEach(k => {
     if (SECRET[k]) { $("c_" + k).value = ""; $("c_" + k).placeholder = c[SECRET[k]] ? "saved ✓ (badalna ho to naya daalo)" : ""; }
     else $("c_" + k).value = c[k] ?? "";
   });
+  if (!cfgApplied) {  // pehli baar: TunerBrain wali default setting form me
+    cfgApplied = true;
+    if (c.suggest_rr) $("rr").value = c.suggest_rr;
+    cfgAtr = +c.suggest_atr_mult || null;
+    const vh = String(+c.default_valid_hours || 24);
+    if ([...$("valid_hours").options].some(o => o.value === vh)) $("valid_hours").value = vh;
+  }
   $("tgState").innerHTML = c.has_telegram ? '<span class="dot ok"></span>Configured' : '<span class="dot"></span>Off';
 }
 async function loadCfg() { try { fillCfg(await api("/api/broker/config")); } catch (e) {} }

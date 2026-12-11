@@ -20,6 +20,7 @@ from .broker_config import BrokerConfig
 from .brokers.paper import PaperBroker
 from .brokers.shark import SharkBroker
 from .engine import Engine
+from .learning import LearningSystem, tune
 from .memory import BrainMemory
 from .notifier import Notifier
 from .price_stream import PriceStream
@@ -60,6 +61,8 @@ stream = PriceStream(config.values)
 engine.attach_stream(stream)
 commander = TelegramCommander(config.values, engine)
 users = UserStore(memory)
+learner = LearningSystem(memory, config.values)
+engine.learner = learner
 users.ensure_admin(os.getenv("DASHBOARD_USER", "admin"), os.getenv("DASHBOARD_PASSWORD") or "change-me")
 STATIC = Path(__file__).parent / "static"
 QUIET_PATHS = ("/api/paper/price", "/api/backtest")  # audit log me noise nahi
@@ -307,6 +310,12 @@ class ConfigIn(BaseModel):
     max_plans_per_day: str | None = None
     telegram_token: str | None = None
     telegram_chat_id: str | None = None
+    learning_mode: str | None = None
+    learn_min_samples: str | None = None
+    learn_from: str | None = None
+    suggest_rr: str | None = None
+    suggest_atr_mult: str | None = None
+    default_valid_hours: str | None = None
 
 
 class ModeIn(BaseModel):
@@ -463,8 +472,10 @@ def risk_unlock():
 
 
 @app.get("/api/suggest", dependencies=[Depends(auth)])
-async def suggest_setup(symbol: str, rr: float = 2.0, atr_mult: float = 1.0):
+async def suggest_setup(symbol: str, rr: float | None = None, atr_mult: float | None = None):
     symbol = symbol.strip().upper()
+    rr = rr if rr is not None else float(config.get("suggest_rr") or 2)
+    atr_mult = atr_mult if atr_mult is not None else float(config.get("suggest_atr_mult") or 1)
     if not (0.5 <= rr <= 10 and 0.2 <= atr_mult <= 5):
         raise HTTPException(400, "rr 0.5-10 aur atr_mult 0.2-5 ke beech")
     try:
@@ -515,3 +526,102 @@ async def backtest(b: BacktestIn):
                     f"{s['days']} din, {s['trades']} trades, PnL {s['total_pnl']:.2f}, "
                     f"plan success {s['plan_success_rate']}%")
     return {**res, "source": source}
+
+
+# ---------- Adaptive learning (JournalBrain, LearningBrain, CoachBrain, ReviewBrain, TunerBrain) ----------
+def _current_tuning() -> dict:
+    return {"rr": float(config.get("suggest_rr") or 2), "atr_mult": float(config.get("suggest_atr_mult") or 1),
+            "valid_hours": float(config.get("default_valid_hours") or 24)}
+
+
+@app.get("/api/learning", dependencies=[Depends(auth)])
+def learning_state():
+    all_rows = learner.journal(include_paper=True)
+    used = learner.journal()
+    return {"enabled": learner.enabled, "min_samples": learner.min_samples,
+            "learn_from": config.get("learn_from"), "journal_total": len(all_rows), "journal_used": len(used),
+            "lessons": learner.lessons(include_hidden=True), "reviews": learner.reviews(),
+            "tuning": _current_tuning(), "recent": all_rows[-15:][::-1]}
+
+
+class LessonStatusIn(BaseModel):
+    status: str  # active | dismissed | enforced
+
+
+@app.post("/api/learning/lessons/{key:path}/status", dependencies=[Depends(auth)])
+def lesson_status(key: str, s: LessonStatusIn):
+    try:
+        learner.set_status(key, s.status)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    word = {"enforced": "RULE bana (aise plan ab blocked)", "dismissed": "hataya", "active": "wapas active"}[s.status]
+    memory.remember("LearningBrain", f"Lesson {key}", f"User ne {word}")
+    return {"ok": True}
+
+
+@app.post("/api/learning/relearn", dependencies=[Depends(auth)])
+def relearn():
+    new = learner.learn()
+    memory.remember("LearningBrain", "Dobara seekha", f"{len(new)} naye sabak")
+    return {"new": list(new.values()), "lessons": learner.lessons(include_hidden=True)}
+
+
+class CoachIn(BaseModel):
+    symbol: str
+    side: str
+    entry: float
+    stoploss: float
+    target: float
+    smart_exit: bool = False
+
+
+@app.post("/api/coach", dependencies=[Depends(auth)])
+async def coach_preview(c: CoachIn):
+    _, coach = await engine.assess(c.symbol.strip().upper(), c.side.upper(), c.entry, c.stoploss, c.target,
+                                   c.smart_exit)
+    return coach or {"enabled": False, "messages": [], "blocked": [], "similar": None}
+
+
+class TuneIn(BaseModel):
+    symbol: str = "BTCUSDT"
+    days: int = Field(180, ge=60, le=365)
+    mode: str = "auto"
+    max_trades: int = Field(3, ge=1, le=3)
+    fee_pct: float = Field(0.05, ge=0, le=1)
+    csv: str | None = None
+
+
+@app.post("/api/learning/tune", dependencies=[Depends(auth)])
+async def tune_params(t: TuneIn):
+    if t.mode not in ("auto", "BUY", "SELL"):
+        raise HTTPException(400, "mode auto / BUY / SELL")
+    try:
+        if t.csv and t.csv.strip():
+            hourly, source = parse_csv(t.csv), "CSV"
+        else:
+            hourly = await engine.broker.get_candles(t.symbol.strip().upper(), "1h", (t.days + 16) * 24)
+            source = f"{engine.broker.name} 1h candles" + (" (paper = nakli demo data)" if engine.broker is paper else "")
+        res = tune(hourly, _current_tuning(), t.mode, t.max_trades, t.fee_pct)
+    except NotImplementedError:
+        raise HTTPException(400, "Is broker se candles nahi milti; CSV daalo")
+    except Exception as e:
+        raise HTTPException(400, f"Tuning nahi chali: {e}")
+    b = res["best"]
+    memory.remember("TunerBrain", f"{t.symbol} walk-forward ({source}), {res['tested']} settings",
+                    f"best RR {b['rr']} ATR {b['atr_mult']} valid {b['valid_hours']}h -> "
+                    f"{'RECOMMEND' if res['recommend'] else 'no change'}")
+    return {**res, "source": source}
+
+
+class ApplyIn(BaseModel):
+    rr: float = Field(ge=0.5, le=10)
+    atr_mult: float = Field(ge=0.2, le=5)
+    valid_hours: float = Field(ge=1, le=72)
+
+
+@app.post("/api/learning/apply", dependencies=[Depends(auth)])
+def apply_tuning(a: ApplyIn):
+    config.update({"suggest_rr": a.rr, "suggest_atr_mult": a.atr_mult, "default_valid_hours": a.valid_hours})
+    memory.remember("TunerBrain", "Setting apply ki (user ne)",
+                    f"Suggest RR {a.rr}, ATR x{a.atr_mult}, valid {a.valid_hours}h (sirf naye suggestions par)")
+    return _current_tuning()

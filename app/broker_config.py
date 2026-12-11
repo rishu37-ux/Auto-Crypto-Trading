@@ -44,6 +44,13 @@ FIELDS = {
     # Telegram alerts (BotFather se token, chat id @userinfobot se)
     "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
     "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),
+    # Adaptive learning (seekhne wale brains). Kuch bhi apne aap live par lagu nahi hota
+    "learning_mode": ("LEARNING_MODE", "on"),          # on | off
+    "learn_min_samples": ("LEARN_MIN_SAMPLES", "8"),   # sabak ke liye kam se kam trades
+    "learn_from": ("LEARN_FROM", "live"),              # live | all (paper bhi)
+    "suggest_rr": ("SUGGEST_RR", "2"),
+    "suggest_atr_mult": ("SUGGEST_ATR_MULT", "1"),
+    "default_valid_hours": ("DEFAULT_VALID_HOURS", "24"),
 }
 SECRET_FIELDS = ("api_key", "api_secret", "telegram_token")
 SIGN_MODES = ("body", "ts_body", "ts_method_path_body")
@@ -76,6 +83,18 @@ class BrokerConfig:
                     raise ValueError
             except ValueError:
                 raise ValueError(f"{k} 0 ya usse zyada number hona chahiye")
+        if self.values["learning_mode"] not in ("on", "off"):
+            raise ValueError("learning_mode on ya off")
+        if self.values["learn_from"] not in ("live", "all"):
+            raise ValueError("learn_from live ya all")
+        for k, lo, hi in (("learn_min_samples", 5, 500), ("suggest_rr", 0.5, 10),
+                          ("suggest_atr_mult", 0.2, 5), ("default_valid_hours", 1, 72)):
+            try:
+                v = float(self.values[k])
+            except ValueError:
+                raise ValueError(f"{k} number hona chahiye")
+            if not lo <= v <= hi:
+                raise ValueError(f"{k} {lo}-{hi} ke beech")
         if self.values["mode"] not in ("paper", "shark"):
             raise ValueError("mode paper ya shark hona chahiye")
         self.save()

@@ -8,7 +8,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, Preformatted,
+from reportlab.platypus import (CondPageBreak, KeepTogether, PageBreak, Paragraph, Preformatted,
                                 SimpleDocTemplate, Spacer, Table, TableStyle)
 
 F = "/usr/share/fonts/truetype/dejavu/"
@@ -281,6 +281,7 @@ TABLE([["Command", "Kaam"],
        ["/suggest BTCUSDT", "Daily candle se setup"],
        ["/arm BTCUSDT BUY 100 95 110 0.01 [max] [valid_h]", "Naya plan (confirm ke baad)"],
        ["/cancel 12  ·  /stopall", "Plan cancel  ·  sab band (confirm ke baad)"],
+       ["/lessons  ·  /review", "Bot ne kya seekha  ·  kal ka daily review"],
        ["/confirm 1234", "Upar wala command 2 minute me confirm"]], [85, 85])
 P("Sirf aapki chat id se aaye commands chalte hain. Order wale commands bina <font name='M'>/confirm</font> code ke nahi chalte.")
 
@@ -302,6 +303,27 @@ H2("D12. Phone par app (PWA)")
 LI("Phone me SSH tunnel app (jaise Termius) se tunnel banao, ya HTTPS domain lagao.",
    "Chrome/Safari me dashboard kholo → menu → <b>Add to Home Screen</b>. App icon ban jayega.",
    "Trading data kabhi cache nahi hota: app hamesha live data dikhata hai.")
+
+story.append(CondPageBreak(120 * mm))
+H2("D13. Seekhne wale brains (Learning tab)")
+P("Bot har band trade se seekhta hai: kya kaam kiya, kya galti hui. Paanch naye brains:")
+TABLE([["Brain", "Kya karta hai"],
+       ["JournalBrain", "Har band trade ka hisaab: trend ke saath/ulta, SL kitne ATR, R:R, samay, slippage, "
+                        "kitna profit dikha tha (MFE), result R me"],
+       ["LearningBrain", "Journal me pattern dhoondhta hai. Sabak tabhi banta hai jab kam se kam 8 milte-julte trades hon "
+                         "aur fark statistically pakka ho (bharosa: low / medium / high)"],
+       ["CoachBrain", "Plan arm karne se pehle milte-julte purane trades aur matching sabak dikhata hai (dashboard + Telegram)"],
+       ["ReviewBrain", "Roz 5:30 IST: kal kya achha raha, kya galti hui. Telegram par bhi, ya /review"],
+       ["TunerBrain", "36 settings test: pehle 2/3 data par chunta hai, aakhri 1/3 naye data par check. "
+                      "Wahan bhi behtar ho tabhi recommend"]], [35, 135])
+LI("<b>Galti ka sabak</b> (laal): <b>Rule banao</b> dabao to aise naye plans block ho jayenge. <b>Hatao</b> = ignore.",
+   "<b>Achha sabak</b> (hara): Coach plan se pehle yaad dilata hai. <b>Process sabak</b>: jaise 'profit dikha phir SL laga' "
+   "= Smart exit (breakeven 1R) on karne ki salah.",
+   "<b>TunerBrain</b>: Learning tab → Behtar setting dhoondo. Recommend ho to <b>Apply</b> = Suggest button ka default R:R / SL ATR / valid time badlega. "
+   "Chal rahe plans par asar nahi.",
+   "Settings: Learning ON/OFF, Min trades, Seekho: <b>Sirf LIVE</b> (default; paper ke daam nakli hote hain) ya LIVE + Paper.")
+BOX("Kuch bhi apne aap live trading me lagu nahi hota. Aap approve karte ho. Shuru me sabak nahi dikhenge: "
+    "jaise-jaise LIVE trades band honge, brains seekhte jayenge. Kam data par bane pattern sirf ishara hain.")
 story.append(PageBreak())
 
 # ---------------- Part E ----------------

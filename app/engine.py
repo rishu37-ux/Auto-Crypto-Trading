@@ -10,6 +10,7 @@ Bot / VPS band ho jaye tab bhi exchange position band karega. Bot har tick me pe
 hai ki exchange ne fill kiya ya nahi; LTP se SL/TP dikhe to backup ke taur par khud exit karta hai.
 """
 import asyncio
+import json
 import logging
 import time
 
@@ -40,6 +41,7 @@ class Engine:
         self.trail_brain = TrailBrain()
         self.last_ltp: dict[str, float] = {}
         self.stream = None           # optional PriceStream (WebSocket)
+        self.learner = None          # optional LearningSystem (adaptive brains)
         self.min_tick_gap = 0.5      # WebSocket ticks par bhi REST calls ki limit
         self._wake: asyncio.Event | None = None
         self._watch: set[str] = set()
@@ -73,9 +75,18 @@ class Engine:
                 raise ValueError("TP1 entry aur TARGET ke beech hona chahiye")
             if not 0 < tp1_pct < 100:
                 raise ValueError("TP1 % 1 se 99 ke beech")
+        smart = bool(tp1 or breakeven_r or trail_r)
+        context, coach = await self.assess(symbol, side, entry, stoploss, target, smart)
+        if coach and coach.get("blocked"):
+            reason = "🧠 Aapka banaya rule ye plan rok raha hai: " + "; ".join(coach["blocked"])
+            self.m.remember("CoachBrain", f"{side} {symbol} @ {entry}", "BLOCK - " + reason)
+            raise ValueError(reason + ". (Learning tab me rule hata sakte ho.)")
         plan_id = self.m.create_plan(symbol, side, entry, stoploss, target, quantity, max_trades, expires_at)
         self.m.update_plan(plan_id, breakeven_r=breakeven_r or None, trail_r=trail_r or None,
-                           tp1=tp1 or None, tp1_pct=tp1_pct if tp1 else None)
+                           tp1=tp1 or None, tp1_pct=tp1_pct if tp1 else None, context=json.dumps(context))
+        if coach and coach.get("messages"):
+            self.m.remember("CoachBrain", f"Plan #{plan_id} se pehle purane sabak",
+                            " | ".join(m["text"] for m in coach["messages"])[:900], plan_id)
         direction = EntryBrain.direction(entry, ltp)
         self.m.update_plan(plan_id, trigger_dir=direction)
         self.m.remember("Engine", f"Plan #{plan_id} armed, LTP {ltp}",
@@ -83,7 +94,56 @@ class Engine:
                         + (f", valid {valid_hours}h" if valid_hours else ""), plan_id)
         await self._notify(f"🟡 Plan #{plan_id} ARMED\n{side} {symbol} qty {quantity}\n"
                            f"Entry {entry} | SL {stoploss} | TP {target}\nLTP abhi {ltp}")
-        return self.m.get_plan(plan_id)
+        plan = self.m.get_plan(plan_id)
+        plan["coach"] = coach
+        return plan
+
+    # ---------- adaptive learning ----------
+    async def assess(self, symbol, side, entry, stoploss, target, smart_exit=False):
+        """Market context + CoachBrain ki raay (plan banane se pehle)."""
+        if self.learner is None:
+            return {}, None
+        try:
+            daily = await self.broker.get_candles(symbol, "1d", 60)
+        except Exception:
+            daily = []
+        ctx = self.learner.market_context(daily, side, entry, stoploss, target)
+        lt = time.gmtime(time.time() + 5.5 * 3600)
+        features = {**ctx, "symbol": symbol, "side": side, "trade_no": 1, "smart_exit": smart_exit,
+                    "entry_hour_ist": lt.tm_hour + lt.tm_min / 60, "weekday": lt.tm_wday}
+        return ctx, self.learner.coach(features)
+
+    async def _learn_from(self, plan_id: int, trade_id: int) -> None:
+        if self.learner is None:
+            return
+        try:
+            plan, trade = self.m.get_plan(plan_id), self.m.get_trade(trade_id)
+            f = self.learner.record(plan, trade, self.broker.name)
+            ta = f.get("trend_aligned")
+            self.m.remember("JournalBrain", f"Trade #{trade['trade_no']} journal",
+                            f"{f['outcome']} {f['r']:+.2f}R, MFE {f['mfe_r']:.2f}R, "
+                            + ("trend ke saath" if ta else "trend ke ulta" if ta is False else "trend ?"), plan_id)
+            if not self.learner.enabled:
+                return
+            for key, L in self.learner.learn().items():
+                self.m.remember("LearningBrain", f"Naya sabak ({L['n']} trades, {L['conf']} bharosa)", L["title"])
+                await self._notify(f"🧠 Naya sabak: {L['title']}\n{L['detail']}")
+        except Exception as e:
+            log.exception("learning failed")
+            self.m.remember("LearningBrain", "Learning error", str(e))
+
+    async def _daily_review(self) -> None:
+        if self.learner is None:
+            return
+        prev = self.day_start() - 86400
+        day = time.strftime("%Y-%m-%d", time.gmtime(prev))
+        if self.m.kv_get("last_review_day") == day:
+            return
+        self.m.kv_set("last_review_day", day)
+        rv = self.learner.daily_review(prev)
+        if rv and rv["trades"]:
+            self.m.remember("ReviewBrain", f"Daily review {day}", f"{rv['trades']} trades, {rv['total_r']:+.2f}R")
+            await self._notify(rv["text"])
 
     # ---------- risk limits ----------
     @staticmethod
@@ -159,6 +219,7 @@ class Engine:
             res = await self.broker.market_order(plan["symbol"], opposite(plan["side"]), qty)
             self.m.close_trade(trade["id"], res.order_id, res.avg_price, "CANCELLED",
                                (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], res.avg_price, qty))
+            await self._learn_from(plan_id, trade["id"])
         self.m.update_plan(plan_id, status="CANCELLED", close_reason=reason)
         self.m.remember("Engine", reason, "Plan CANCELLED"
                         + (" + position square-off" if trade and square_off else ""), plan_id)
@@ -247,6 +308,10 @@ class Engine:
                         self._last_error[plan["id"]] = msg
                         self.m.remember("Engine", f"Error on plan #{plan['id']}", f"Retry next tick: {msg}", plan["id"])
                         await self._notify(f"⚠️ Plan #{plan['id']} error (bot retry kar raha hai): {msg[:300]}")
+            try:
+                await self._daily_review()
+            except Exception:
+                log.exception("review failed")
             try:
                 await self._check_daily_loss()
             except Exception as e:
@@ -427,6 +492,11 @@ class Engine:
 
     async def _trail(self, plan: dict, trade: dict, ltp: float):
         if not (plan.get("breakeven_r") or plan.get("trail_r")):
+            # trailing off ho tab bhi best price (MFE) yaad rakho: learning ke kaam aata hai
+            best = trade.get("best_price") or trade["entry_fill"]
+            best = max(best, ltp) if plan["side"] == "BUY" else min(best, ltp)
+            if best != trade.get("best_price"):
+                self.m.update_trade(trade["id"], best_price=best)
             return None
         new_sl, best, note = self.trail_brain.think(plan, trade, ltp)
         if best != trade["best_price"]:
@@ -472,6 +542,7 @@ class Engine:
         pnl = (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], price, trade["qty_open"])
         self.m.close_trade(trade["id"], order_id, price, outcome, pnl)
         self.m.update_trade(trade["id"], qty_open=0)
+        await self._learn_from(plan["id"], trade["id"])
         plan = self.m.get_plan(plan["id"])
         r = self.repeat_brain.think(plan, outcome)
         icon = {"TARGET": "🎯", "PARTIAL": "🎯", "TRAILING": "🟢" if pnl >= 0 else "🔴"}.get(outcome, "🔴")

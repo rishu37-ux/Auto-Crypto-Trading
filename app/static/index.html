@@ -16,6 +16,7 @@
     <button data-tab="trade" class="on">Trade</button>
     <button data-tab="history">History &amp; Stats</button>
     <button data-tab="backtest">Backtest</button>
+    <button data-tab="learning">🧠 Learning</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span>
@@ -58,7 +59,7 @@
       <div class="row2">
         <div><label>MAX TRADES</label><select id="max_trades"><option>3</option><option>2</option><option>1</option></select></div>
         <div><label>VALID FOR (entry)</label>
-          <select id="valid_hours"><option value="">No limit</option><option value="4">4 ghante</option><option value="8">8 ghante</option><option value="12">12 ghante</option><option value="24" selected>24 ghante</option></select></div>
+          <select id="valid_hours"><option value="">No limit</option><option value="4">4 ghante</option><option value="8">8 ghante</option><option value="12">12 ghante</option><option value="24" selected>24 ghante</option><option value="48">48 ghante</option><option value="72">72 ghante</option></select></div>
       </div>
       <details id="smart">
         <summary>Smart exit (optional): partial booking, breakeven, trailing SL</summary>
@@ -75,6 +76,7 @@
           Exchange ka SL order bhi saath me badlega.</div>
       </details>
       <div class="preview" id="preview">Entry / SL / Target bharo…</div>
+      <div class="coach" id="coachBox" hidden></div>
       <button class="btn primary" id="go">Arm order 🚀</button>
       <div class="err" id="err"></div>
       <ul class="rules">
@@ -166,6 +168,70 @@
     <div class="card"><h2>Har din ka plan</h2><div class="table-wrap"><table>
       <thead><tr><th>Day</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Trades</th><th>PnL</th></tr></thead>
       <tbody id="btPlans"></tbody></table></div></div>
+  </section>
+</main>
+
+<!-- ================= LEARNING ================= -->
+<main class="tab grid2" id="tab-learning">
+  <section class="stack">
+    <div class="card">
+      <h2>Adaptive brains kaise kaam karte hain</h2>
+      <ol class="steps">
+        <li><b>JournalBrain</b>: har band trade ka poora hisaab: trend, ATR, R:R, samay, slippage, kitna profit dikha tha (MFE), R-multiple.</li>
+        <li><b>LearningBrain</b>: journal me pattern dhoondhta hai. Sirf tab sabak banata hai jab kaafi trades hon aur fark statistically pakka ho.</li>
+        <li><b>CoachBrain</b>: naya plan arm karne se pehle milte-julte purane trades aur matching sabak dikhata hai.</li>
+        <li><b>ReviewBrain</b>: roz 5:30 IST par kal ka review (Telegram par bhi).</li>
+        <li><b>TunerBrain</b>: R:R / SL / valid-time ki behtar setting, sirf agar naye data par bhi behtar ho.</li>
+      </ol>
+      <div class="hint">🔒 Seekha hua kuch bhi apne aap live trading me lagu nahi hota. Galti wale sabak ko aap
+        <b>"Rule banao"</b> karoge tabhi wo pattern block hoga. Tuner ki setting aap <b>Apply</b> karoge tabhi lagegi.</div>
+      <div class="tiles" id="lnTiles" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Learning settings</h2>
+      <div class="row3">
+        <div><label>LEARNING</label><select id="c_learning_mode"><option value="on">ON</option><option value="off">OFF</option></select></div>
+        <div><label>MIN TRADES</label><input id="c_learn_min_samples" type="number" min="5"></div>
+        <div><label>SEEKHO</label><select id="c_learn_from"><option value="live">Sirf LIVE</option><option value="all">LIVE + Paper</option></select></div>
+      </div>
+      <div class="hint">Paper ke daam nakli hote hain, isliye default me sirf LIVE trades se seekhta hai.
+        Min trades jitna zyada, sabak utne pakke (par der se).</div>
+      <div class="btns"><button class="btn" id="lnSave">💾 Save</button><button class="btn" id="lnRelearn">🔄 Abhi dobara seekho</button></div>
+      <pre class="out" id="lnOut" hidden></pre>
+    </div>
+
+    <div class="card">
+      <h2>TunerBrain (walk-forward)</h2>
+      <div class="hint">36 settings (R:R × SL-ATR × valid-time) ko pehle 2/3 data par chunta hai, phir aakhri 1/3
+        (naya data) par check karta hai. Wahan bhi behtar ho tabhi recommend karta hai (overfitting se bachav).</div>
+      <div class="row3">
+        <div><label>SYMBOL</label><input id="tn_symbol" list="symbolList" value="BTCUSDT"></div>
+        <div><label>DAYS</label><input id="tn_days" type="number" value="180" min="60" max="365"></div>
+        <div><label>SIDE</label><select id="tn_mode"><option value="auto">Auto</option><option>BUY</option><option>SELL</option></select></div>
+      </div>
+      <div class="hint" id="tnCurrent"></div>
+      <button class="btn primary" id="tnRun">🔍 Behtar setting dhoondo</button>
+      <div class="err" id="tnErr"></div>
+      <div id="tnOut"></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <div class="card">
+      <div class="card-head"><h2>Sabak (lessons)</h2><span class="muted" style="font-size:12px" id="lnCount"></span></div>
+      <div id="lessons"></div>
+    </div>
+    <div class="card">
+      <h2>Daily reviews</h2>
+      <div id="reviews" class="log"></div>
+    </div>
+    <div class="card">
+      <h2>Trade journal (last 15)</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Band hua</th><th>Symbol</th><th>Side</th><th>#</th><th>Outcome</th><th>R</th><th>Max profit (R)</th><th>Trend</th><th>Mode</th></tr></thead>
+        <tbody id="journal"></tbody></table></div>
+    </div>
   </section>
 </main>
 
@@ -293,6 +359,8 @@
 /arm BTCUSDT BUY 100 95 110 0.01 [max] [valid_h]
 /cancel 12
 /stopall
+/lessons  bot ne kya seekha
+/review   kal ka daily review
 /confirm 1234   (arm/cancel/stopall 2 min me confirm)</pre>
       <div class="hint">Sirf upar wali CHAT ID se aaye commands chalte hain.</div>
     </details>
