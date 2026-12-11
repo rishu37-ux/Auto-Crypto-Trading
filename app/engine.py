@@ -49,6 +49,7 @@ class Engine:
         self._watch: set[str] = set()
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
+        self.last_tick: float | None = None
 
     # ---------- public ----------
     async def _notify(self, text: str):
@@ -297,6 +298,7 @@ class Engine:
                 await asyncio.sleep(gap)
 
     async def tick(self):
+        self.last_tick = time.time()
         async with self._lock:
             plans = self.m.active_plans()
             self._watch = {p["symbol"] for p in plans}

@@ -648,3 +648,17 @@ def execution_state():
             "limit_fallback", "max_slippage_pct")
     return {"prefs": {k: config.get(k) for k in keys}, "stats": engine.execb.stats(),
             "advice": engine.execb.advise(), "recent": engine.execb.recent(15)}
+
+
+# ---------- Agent network health (3D / 2D dashboard) ----------
+_health_cache: dict = {"ts": 0, "data": None}
+
+
+@app.get("/api/agents", dependencies=[Depends(auth)])
+async def agents_health(fresh: bool = False):
+    import time as _t
+    from .health import check
+    if fresh or not _health_cache["data"] or _t.time() - _health_cache["ts"] > 8:
+        _health_cache["data"] = await check(engine, learner, stream, commander, notifier, config.values)
+        _health_cache["ts"] = _t.time()
+    return _health_cache["data"]

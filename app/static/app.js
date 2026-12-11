@@ -183,13 +183,13 @@ function tile(k, v, s = "", c = "") { return `<div class="tile"><div class="k">$
 
 function drawEquity(curve, id = "equity") {
   const svg = $(id);
-  if (!curve.length) { svg.innerHTML = `<text x="400" y="95" fill="#8a93a3" font-size="14" text-anchor="middle">Abhi koi closed trade nahi</text>`; return; }
+  if (!curve.length) { svg.innerHTML = `<text x="400" y="95" fill="#a3968a" font-size="14" text-anchor="middle">Abhi koi closed trade nahi</text>`; return; }
   const pts = [{ equity: 0 }, ...curve], W = 800, H = 180, pad = 12;
   const ys = pts.map(p => p.equity), min = Math.min(0, ...ys), max = Math.max(0, ...ys), span = max - min || 1;
   const x = i => pad + i * (W - 2 * pad) / (pts.length - 1), y = v => H - pad - (v - min) * (H - 2 * pad) / span;
   const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
-  const last = ys[ys.length - 1], color = last >= 0 ? "#22c55e" : "#ef4444";
-  svg.innerHTML = `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#2a2f3a" stroke-dasharray="4 4"/>
+  const last = ys[ys.length - 1], color = last >= 0 ? "#d4af37" : "#ff5d6c";
+  svg.innerHTML = `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="rgba(212,175,55,.25)" stroke-dasharray="4 4"/>
     <path d="${path}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>
     ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.equity)}" r="3" fill="${color}"><title>${fmtPnl(p.equity)}</title></circle>`).join("")}`;
 }
@@ -299,7 +299,7 @@ $("tnRun").onclick = async () => {
       <div class="coach ${r.recommend ? "" : "warn"}" style="margin-top:8px">${r.recommend ? "✅ " : "ℹ️ "}${esc(r.verdict)}</div>
       ${r.recommend ? `<button class="btn green admin-only" style="margin-top:8px;width:100%" onclick="applyTune()">Apply: R:R ${r.best.rr}, SL ATR x${r.best.atr_mult}, valid ${r.best.valid_hours}h</button>` : ""}`;
   } catch (e) { $("tnErr").textContent = e.message; }
-  $("tnRun").disabled = false; $("tnRun").textContent = "🔍 Behtar setting dhoondo";
+  $("tnRun").disabled = false; $("tnRun").textContent = "Behtar setting dhoondo";
 };
 async function applyTune() {
   const b = lastTune.best;

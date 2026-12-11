@@ -6,21 +6,22 @@
 <title>Agentic Crypto Dashboard</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0b0708">
 <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 </head>
 <body>
 <header>
-  <h1>🧠 Agentic Crypto Dashboard</h1>
+  <div class="brand"><div class="mono">AC</div><h1>Agentic Crypto<small>Signature Trading Desk</small></h1></div>
   <nav>
     <button data-tab="trade" class="on">Trade</button>
+    <button data-tab="agents">Agents</button>
     <button data-tab="history">History &amp; Stats</button>
     <button data-tab="backtest">Backtest</button>
-    <button data-tab="learning">🧠 Learning</button>
+    <button data-tab="learning">Learning</button>
     <button data-tab="settings">Settings</button>
   </nav>
-  <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span>
-    <span class="pill" id="mePill">…</span> <button class="btn" id="logoutBtn" style="padding:3px 10px">Logout</button></div>
+  <div class="hdr-right"><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span>
+    <span class="pill" id="mePill">…</span> <button class="btn" id="logoutBtn" style="padding:4px 12px">Logout</button></div>
 </header>
 <div class="banner" id="banner" hidden></div>
 
@@ -38,7 +39,7 @@
       <div class="hint" id="ltpHint">List se chuno ya koi bhi symbol type karo</div>
 
       <div class="suggest-row">
-        <button class="btn" id="suggestBtn">💡 Daily candle se suggest</button>
+        <button class="btn" id="suggestBtn">Daily candle se suggest</button>
         <label style="margin:0">R:R</label><input id="rr" type="number" step="0.5" value="2" style="width:64px">
       </div>
       <div class="suggest" id="suggestBox" hidden></div>
@@ -86,7 +87,7 @@
       </details>
       <div class="preview" id="preview">Entry / SL / Target bharo…</div>
       <div class="coach" id="coachBox" hidden></div>
-      <button class="btn primary" id="go">Arm order 🚀</button>
+      <button class="btn primary" id="go">Arm order</button>
       <div class="err" id="err"></div>
       <ul class="rules">
         <li>Trade #1 TARGET → system band</li>
@@ -106,7 +107,7 @@
   <section class="stack">
     <div class="riskbar" id="riskbar"></div>
     <div class="card">
-      <div class="card-head"><h2>Plans</h2><button class="btn danger" id="stopAll">⛔ STOP ALL</button></div>
+      <div class="card-head"><h2>Plans</h2><button class="btn danger" id="stopAll">STOP ALL</button></div>
       <div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Symbol</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Qty</th><th>Trades</th><th>Status</th><th>PnL</th><th></th></tr></thead>
         <tbody id="plans"></tbody>
@@ -180,6 +181,40 @@
   </section>
 </main>
 
+<!-- ================= AGENTS ================= -->
+<main class="tab grid1" id="tab-agents">
+  <div class="tiles" id="agTiles"></div>
+  <div class="card">
+    <div class="card-head">
+      <h2>Agent network: brains, agents aur unke links</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="muted" style="font-size:11.5px" id="agTime"></span>
+        <div class="seg" id="agView"><button data-v="3d" class="on">3D</button><button data-v="2d">2D</button></div>
+        <button class="btn" id="agRun">▶ End-to-end check</button>
+      </div>
+    </div>
+    <div id="agE2E"></div>
+    <div class="ag-stage" id="ag3dWrap">
+      <canvas id="ag3d"></canvas>
+      <div class="ag-tip" id="agTip" hidden></div>
+      <div class="ag-help">Drag = ghumao · Scroll = zoom · Click = detail</div>
+      <div class="ag-legend"><span><i style="background:#d4af37"></i>Theek</span><span><i style="background:#f2a93b"></i>Dhyan do</span>
+        <span><i style="background:#ff3b4a"></i>Toota</span><span><i style="background:#6d6158"></i>Band / set nahi</span>
+        <span style="color:#ecd27f">• • • data flow (verified link)</span></div>
+    </div>
+    <div id="ag2dWrap" hidden><svg class="ag-2d" id="ag2d"></svg></div>
+    <div id="agDetail" class="coach" hidden></div>
+  </div>
+  <div class="grid-2even">
+    <div class="card"><h2>Har agent ka status</h2><div class="table-wrap"><table>
+      <thead><tr><th>Agent</th><th>Status</th><th>Jaanch</th><th>E2E</th><th>Aakhri kaam</th><th>24h</th></tr></thead>
+      <tbody id="agTable"></tbody></table></div></div>
+    <div class="card"><h2>Peer-to-peer links</h2><div class="table-wrap"><table>
+      <thead><tr><th>Se</th><th>Tak</th><th>Kya jata hai</th><th>Status</th><th>Verified</th></tr></thead>
+      <tbody id="lnkTable"></tbody></table></div></div>
+  </div>
+</main>
+
 <!-- ================= LEARNING ================= -->
 <main class="tab grid2" id="tab-learning">
   <section class="stack">
@@ -206,7 +241,7 @@
       </div>
       <div class="hint">Paper ke daam nakli hote hain, isliye default me sirf LIVE trades se seekhta hai.
         Min trades jitna zyada, sabak utne pakke (par der se).</div>
-      <div class="btns"><button class="btn" id="lnSave">💾 Save</button><button class="btn" id="lnRelearn">🔄 Abhi dobara seekho</button></div>
+      <div class="btns"><button class="btn" id="lnSave">Save</button><button class="btn" id="lnRelearn">Abhi dobara seekho</button></div>
       <pre class="out" id="lnOut" hidden></pre>
     </div>
 
@@ -220,7 +255,7 @@
         <div><label>SIDE</label><select id="tn_mode"><option value="auto">Auto</option><option>BUY</option><option>SELL</option></select></div>
       </div>
       <div class="hint" id="tnCurrent"></div>
-      <button class="btn primary" id="tnRun">🔍 Behtar setting dhoondo</button>
+      <button class="btn primary" id="tnRun">Behtar setting dhoondo</button>
       <div class="err" id="tnErr"></div>
       <div id="tnOut"></div>
     </div>
@@ -306,8 +341,8 @@
       </select>
     </details>
     <div class="btns">
-      <button class="btn" id="saveBtn">💾 Save</button>
-      <button class="btn" id="testBtn">🔌 Test connection</button>
+      <button class="btn" id="saveBtn">Save</button>
+      <button class="btn" id="testBtn">Test connection</button>
       <button class="btn green" id="liveBtn">Go LIVE (Shark)</button>
       <button class="btn amber" id="paperBtn">Paper mode</button>
     </div>
@@ -318,7 +353,7 @@
     <div class="card-head"><h2>Account &amp; security</h2><span id="tfaState" class="muted" style="font-size:12px"></span></div>
     <label>PURANA PASSWORD</label><input id="pw_old" type="password" autocomplete="current-password">
     <label>NAYA PASSWORD (8+ characters)</label><input id="pw_new" type="password" autocomplete="new-password">
-    <div class="btns"><button class="btn" id="pwBtn">🔑 Password badlo</button><button class="btn" id="tfaBtn">📱 2FA setup</button></div>
+    <div class="btns"><button class="btn" id="pwBtn">Password badlo</button><button class="btn" id="tfaBtn">2FA setup</button></div>
     <div id="tfaBox" hidden>
       <ol class="steps" style="margin-top:10px">
         <li>Phone me Google Authenticator / Authy kholo → "+" → "Enter setup key".</li>
@@ -340,7 +375,7 @@
       <div><label>PASSWORD</label><input id="nu_pw" type="password" autocomplete="new-password"></div>
       <div><label>ROLE</label><select id="nu_role"><option value="viewer">viewer</option><option value="admin">admin</option></select></div>
     </div>
-    <div class="btns" style="grid-template-columns:1fr"><button class="btn" id="nuBtn">➕ User add karo</button></div>
+    <div class="btns" style="grid-template-columns:1fr"><button class="btn" id="nuBtn">User add karo</button></div>
     <pre class="out" id="usersOut" hidden></pre>
   </div>
 
@@ -379,7 +414,7 @@
         <li><b>SL hamesha stop-market</b> rakho: stop-limit gap me nahi bharta (bot backup market se nikalta hai, par der ho sakti hai).</li>
       </ul>
     </details>
-    <div class="btns"><button class="btn" id="exSave">💾 Save</button><button class="btn" id="exRefresh">📊 Fill report</button></div>
+    <div class="btns"><button class="btn" id="exSave">Save</button><button class="btn" id="exRefresh">Fill report</button></div>
     <pre class="out" id="exOut" hidden></pre>
     <div id="exAdvice"></div>
     <div class="table-wrap"><table><thead><tr><th>Kaam</th><th>Type</th><th>Orders</th><th>Fill %</th><th>Slip %</th><th>Wait</th></tr></thead>
@@ -395,7 +430,7 @@
     </div>
     <div class="hint">Aaj ka loss limit tak pahunchte hi: saare plans band + open positions square-off +
       kal 5:30 tak naya plan block. Telegram par alert.</div>
-    <div class="btns"><button class="btn" id="riskSave">💾 Save</button><button class="btn" id="riskUnlock">🔓 Aaj ka lock hatao</button></div>
+    <div class="btns"><button class="btn" id="riskSave">Save</button><button class="btn" id="riskUnlock">Aaj ka lock hatao</button></div>
     <pre class="out" id="riskOut" hidden></pre>
   </div>
 
@@ -409,8 +444,8 @@
     <label>BOT TOKEN</label><input id="c_telegram_token" type="password" autocomplete="new-password">
     <label>CHAT ID</label><input id="c_telegram_chat_id" autocomplete="off">
     <div class="btns">
-      <button class="btn" id="tgSave">💾 Save</button>
-      <button class="btn" id="tgTest">📨 Test message</button>
+      <button class="btn" id="tgSave">Save</button>
+      <button class="btn" id="tgTest">Test message</button>
     </div>
     <div class="hint">Alerts: plan armed, entry, stoploss, target, repeat, system band, expiry, cancel aur errors.</div>
     <details><summary>Telegram se control (commands)</summary>
@@ -431,5 +466,6 @@
 </main>
 
 <script src="/static/app.js"></script>
+<script src="/static/agents.js"></script>
 </body>
 </html>

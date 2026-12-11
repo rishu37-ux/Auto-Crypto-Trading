@@ -17,7 +17,7 @@ pdfmetrics.registerFont(TTFont("DB", F + "DejaVuSans-Bold.ttf"))
 pdfmetrics.registerFont(TTFont("M", F + "DejaVuSansMono.ttf"))
 pdfmetrics.registerFontFamily("D", normal="D", bold="DB", italic="D", boldItalic="DB")
 
-BLUE = colors.HexColor("#1d4ed8")
+BLUE = colors.HexColor("#9e1222")  # signature crimson
 INK = colors.HexColor("#111827")
 GRAY = colors.HexColor("#4b5563")
 st = {
@@ -329,8 +329,19 @@ LI("<b>Stoploss exit</b>: hamesha <b>stop-market</b> rakho. Stop-limit gap me na
 BOX("Shark ke order type naam docs (orderType = MARKET / LIMIT / STOP_MARKET / STOP_LIMIT, price, stopPrice) se liye hain, "
     "par asli API par test nahi hue. LIVE se pehle chhoti quantity se har type ek baar check karo.")
 
+story.append(CondPageBreak(90 * mm))
+H2("D14. Agents tab: 3D / 2D network aur health check")
+LI("<b>Agents</b> tab me saare 24 brains / agents aur unke 34 links dikhte hain. <b>3D</b>: drag se ghumao, scroll se zoom, "
+   "click se detail. <b>2D</b>: Input → Gatekeepers → Trigger → Orders → Trade sambhal → Seekhna ka flow.",
+   "Rang: <b>gold</b> = theek, <b>amber</b> = dhyan do, <b>laal (blink)</b> = toota, <b>grey</b> = band / set nahi (jaise Telegram). "
+   "Chalte gold dots = data flow jo end-to-end verified hai.",
+   "<b>Live jaanch</b> har 10 sec: engine loop ki dhadkan, broker price (ms me), memory likhna/padhna, price stream, Telegram, learning.",
+   "<b>End-to-end check</b>: ek alag nakli paper engine me poora cycle (plan → entry → SL → repeat → breakeven → TP1 → target → journal → "
+   "alert) chalta hai. Har agent ka saboot milne par hi link <b>verified</b>. Asli plans / orders ko haath nahi lagta.",
+   "Neeche ki tables: har agent ka status, aakhri kaam, 24h actions; aur har peer-to-peer link: kya data jata hai, status, kyon.")
+
 story.append(CondPageBreak(120 * mm))
-H2("D14. Seekhne wale brains (Learning tab)")
+H2("D15. Seekhne wale brains (Learning tab)")
 P("Bot har band trade se seekhta hai: kya kaam kiya, kya galti hui. Paanch naye brains:")
 TABLE([["Brain", "Kya karta hai"],
        ["JournalBrain", "Har band trade ka hisaab: trend ke saath/ulta, SL kitne ATR, R:R, samay, slippage, "

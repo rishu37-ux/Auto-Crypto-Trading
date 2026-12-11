@@ -1,6 +1,6 @@
 // PWA service worker: app ka dhaancha (HTML/CSS/JS) cache, data (/api) hamesha live.
-const CACHE = "cryptobot-v3";
-const SHELL = ["/static/style.css", "/static/app.js", "/static/icons/icon-192.png", "/login"];
+const CACHE = "cryptobot-v4";
+const SHELL = ["/static/style.css", "/static/app.js", "/static/agents.js", "/static/icons/icon-192.png", "/login"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -5,17 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Login · Agentic Crypto Dashboard</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0b0708">
 <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 <link rel="stylesheet" href="/static/style.css">
-<style>
-  .login { max-width:360px; margin:12vh auto 0; padding:0 16px; }
-  .login h1 { font-size:20px; text-align:center; margin:0 0 18px; }
-</style>
 </head>
 <body>
 <div class="login">
-  <h1>🧠 Agentic Crypto Dashboard</h1>
+  <div class="brand"><div class="mono">AC</div><h1>Agentic Crypto<small>Signature Trading Desk</small></h1></div>
   <form class="card" id="f">
     <label>USERNAME</label><input id="u" autocomplete="username" autofocus required>
     <label>PASSWORD</label><input id="p" type="password" autocomplete="current-password" required>
@@ -25,6 +21,7 @@
     <button class="btn primary" type="submit">Login</button>
     <div class="err" id="err"></div>
   </form>
+  <div class="foot">Secured · Session · 2FA ready</div>
 </div>
 <script>
 const $ = id => document.getElementById(id);

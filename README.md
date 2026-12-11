@@ -17,6 +17,9 @@ aur **stoploss hit hone par order repeat** (max 3 trades).
 - **Telegram:** har step ka alert + commands (/status, /arm, /cancel, /stopall ... `/confirm` code ke saath).
 - **Login + 2FA + users:** admin / viewer roles, Google Authenticator, audit log, brute-force lock.
 - **Mobile app (PWA):** phone browser me "Add to Home Screen".
+- **Agents tab (3D + 2D):** saare brains / agents ka network, live health (engine heartbeat, broker latency,
+  memory, stream, Telegram) aur ek end-to-end dry-run jo har peer-to-peer link ko verify karta hai.
+- **Signature design:** crimson + gold theme, serif headings, mobile friendly.
 - **Order types (ExecutionBrain):** entry auto / market / limit / stop-market / stop-limit (settings me default,
   har plan me alag bhi). Limit na bhare to timeout ke baad market fallback (max slippage ke andar);
   stop-market / stop-limit entry pehle se exchange par. SL stop-market, TP limit ya take-profit. Har order ka
