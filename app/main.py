@@ -80,6 +80,8 @@ class PlanIn(BaseModel):
     quantity: float = Field(gt=0)
     max_trades: int = 3
     valid_hours: float | None = None  # entry itne ghante me trigger na ho to plan EXPIRED
+    breakeven_r: float | None = None  # itne R profit par SL = entry
+    trail_r: float | None = None      # trailing SL best price se itne R peeche
 
 
 class PriceIn(BaseModel):
@@ -191,7 +193,8 @@ def state():
 async def create_plan(p: PlanIn):
     try:
         return await engine.create_plan(p.symbol, p.side, p.entry, p.stoploss, p.target,
-                                        p.quantity, p.max_trades, p.valid_hours)
+                                        p.quantity, p.max_trades, p.valid_hours,
+                                        breakeven_r=p.breakeven_r, trail_r=p.trail_r)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:  # e.g. symbol ka price broker se nahi mila

@@ -164,6 +164,9 @@ class BrainMemory:
         )
         return cur.lastrowid
 
+    def get_trade(self, trade_id: int) -> Optional[dict]:
+        return self._one("SELECT * FROM trades WHERE id=?", (trade_id,))
+
     def update_trade(self, trade_id: int, **fields) -> None:
         cols = ", ".join(f"{k}=?" for k in fields)
         self._exec(f"UPDATE trades SET {cols} WHERE id=?", (*fields.values(), trade_id))
@@ -197,9 +200,9 @@ class BrainMemory:
     # ---------- analytics ----------
     def stats(self) -> dict:
         rows = self._all("""SELECT t.*, p.symbol, p.side FROM trades t JOIN plans p ON p.id = t.plan_id
-                            WHERE t.outcome IN ('TARGET','STOPLOSS','CANCELLED') ORDER BY t.exit_time""")
-        wins = [r for r in rows if r["outcome"] == "TARGET"]
-        losses = [r for r in rows if r["outcome"] == "STOPLOSS"]
+                            WHERE t.outcome != 'OPEN' ORDER BY t.exit_time""")
+        wins = [r for r in rows if (r["pnl"] or 0) > 0]
+        losses = [r for r in rows if (r["pnl"] or 0) < 0]
         total = sum(r["pnl"] or 0 for r in rows)
         daily: dict[str, float] = {}
         by_symbol: dict[str, dict] = {}
@@ -209,7 +212,7 @@ class BrainMemory:
             daily[day] = daily.get(day, 0.0) + (r["pnl"] or 0)
             s = by_symbol.setdefault(r["symbol"], {"trades": 0, "wins": 0, "pnl": 0.0})
             s["trades"] += 1
-            s["wins"] += r["outcome"] == "TARGET"
+            s["wins"] += (r["pnl"] or 0) > 0
             s["pnl"] += r["pnl"] or 0
             equity += r["pnl"] or 0
             peak = max(peak, equity)

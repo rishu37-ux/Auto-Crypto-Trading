@@ -62,8 +62,10 @@ $("go").onclick = async () => {
   const body = { symbol: $("symbol").value.trim().toUpperCase(), side,
     entry: +$("entry").value, stoploss: +$("stoploss").value, target: +$("target").value,
     quantity: +$("quantity").value, max_trades: +$("max_trades").value,
-    valid_hours: $("valid_hours").value ? +$("valid_hours").value : null };
-  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n\nArm karein?`)) return;
+    valid_hours: $("valid_hours").value ? +$("valid_hours").value : null,
+    breakeven_r: $("breakeven_r").value ? +$("breakeven_r").value : null,
+    trail_r: $("trail_r").value ? +$("trail_r").value : null };
+  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}\n\nArm karein?`)) return;
   try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
 };
 
@@ -99,7 +101,7 @@ async function refresh() {
     const exp = p.expires_at && p.status === "ARMED" ? ` <span class="muted" title="Entry valid till">⌛${time(p.expires_at)}</span>` : "";
     return `<tr title="${esc(p.close_reason)}">
       <td>${p.id}</td><td>${esc(p.symbol)}</td><td class="${p.side === "BUY" ? "pos" : "neg"}">${p.side}</td>
-      <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}</td><td class="num">${fmt(p.target)}</td>
+      <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}${(() => { const o = p.trades.find(t => t.outcome === "OPEN"); return o && o.current_sl != null && o.current_sl !== p.stoploss ? ` <span class="pos" title="Abhi ka (trailing) SL">→ ${fmt(o.current_sl)}</span>` : ""; })()}</td><td class="num">${fmt(p.target)}</td>
       <td class="num">${fmt(p.quantity)}</td><td class="dots">${dots}</td>
       <td class="st ${p.status}">${p.status}${exp}</td>
       <td class="num ${cls(pnl)}">${p.trades.some(t => t.pnl != null) ? fmtPnl(pnl) : "–"}</td>

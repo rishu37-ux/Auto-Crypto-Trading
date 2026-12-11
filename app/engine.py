@@ -13,7 +13,7 @@ import asyncio
 import logging
 import time
 
-from .brains import EntryBrain, ExitBrain, InputBrain, RepeatBrain
+from .brains import EntryBrain, ExitBrain, InputBrain, RepeatBrain, TrailBrain
 from .brokers.base import Broker
 from .memory import BrainMemory
 
@@ -35,6 +35,7 @@ class Engine:
         self.entry_brain = EntryBrain(memory)
         self.exit_brain = ExitBrain(memory)
         self.repeat_brain = RepeatBrain(memory)
+        self.trail_brain = TrailBrain()
         self.last_ltp: dict[str, float] = {}
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
@@ -45,7 +46,8 @@ class Engine:
             await self.notifier.send(text)
 
     async def create_plan(self, symbol, side, entry, stoploss, target, quantity, max_trades=3,
-                          valid_hours: float | None = None) -> dict:
+                          valid_hours: float | None = None, breakeven_r: float | None = None,
+                          trail_r: float | None = None) -> dict:
         symbol, side = symbol.strip().upper(), side.strip().upper()
         d = self.input_brain.think(symbol, side, entry, stoploss, target, quantity, max_trades)
         if d.action != "ACCEPT":
@@ -54,7 +56,11 @@ class Engine:
         if valid_hours is not None and valid_hours <= 0:
             raise ValueError("valid_hours 0 se zyada hona chahiye")
         expires_at = time.time() + valid_hours * 3600 if valid_hours else None
+        for name, v in (("breakeven_r", breakeven_r), ("trail_r", trail_r)):
+            if v is not None and v <= 0:
+                raise ValueError(f"{name} 0 se zyada hona chahiye (ya khaali chhodo)")
         plan_id = self.m.create_plan(symbol, side, entry, stoploss, target, quantity, max_trades, expires_at)
+        self.m.update_plan(plan_id, breakeven_r=breakeven_r or None, trail_r=trail_r or None)
         direction = EntryBrain.direction(entry, ltp)
         self.m.update_plan(plan_id, trigger_dir=direction)
         self.m.remember("Engine", f"Plan #{plan_id} armed, LTP {ltp}",
@@ -233,7 +239,13 @@ class Engine:
                                 f"Trade #{trade['trade_no']} exit @ {price} (order {oid})", plan["id"])
                 await self._finish(plan, trade, outcome, price, oid, ltp)
                 return
-        # 2) Bot ka backup check (LTP se)
+        # 2) Trailing SL / breakeven: SL ko profit ki taraf khiskao
+        filled = await self._trail(plan, trade, ltp)
+        if filled:
+            await self._finish(plan, trade, *filled, ltp)
+            return
+        trade = self.m.open_trade_for(plan["id"])
+        # 3) Bot ka backup check (LTP se)
         d = self.exit_brain.think(plan, ltp, trade)
         if d.action == "HOLD":
             return
@@ -249,13 +261,54 @@ class Engine:
                         f"Trade #{trade['trade_no']} {d.action} @ {res.avg_price}", plan["id"])
         await self._finish(plan, trade, d.action, res.avg_price, res.order_id, ltp)
 
+    async def _trail(self, plan: dict, trade: dict, ltp: float):
+        if not (plan.get("breakeven_r") or plan.get("trail_r")):
+            return None
+        new_sl, best, note = self.trail_brain.think(plan, trade, ltp)
+        if best != trade["best_price"]:
+            self.m.update_trade(trade["id"], best_price=best)
+        if new_sl is None:
+            return None
+        old_sl = trade["current_sl"]
+        self.m.update_trade(trade["id"], current_sl=new_sl)
+        self.m.remember("TrailBrain", f"Best price {best}, SL {old_sl}", f"SL -> {new_sl} ({note})", plan["id"])
+        await self._notify(f"🟢 Plan #{plan['id']} trade #{trade['trade_no']}: SL {old_sl} → {new_sl} ({note})")
+        if trade.get("sl_order_id"):
+            return await self._replace_stop(plan, {**trade, "current_sl": new_sl})
+        return None
+
+    async def _replace_stop(self, plan: dict, trade: dict):
+        """Exchange ka SL order naye price par badlo. Purana fill ho chuka ho to wahi exit return karo."""
+        old = trade["sl_order_id"]
+        try:
+            await self.broker.cancel_order(plan["symbol"], old)
+        except Exception as e:
+            self.m.remember("ProtectionAgent", f"Old SL {old} cancel fail", str(e), plan["id"])
+        st = await self.broker.order_status(plan["symbol"], old)
+        if st.status == "FILLED":
+            price = st.avg_price or await self.broker.get_ltp(plan["symbol"])
+            await self._cancel_protective(plan, trade)
+            return "STOPLOSS", price, old
+        try:
+            oid = await self.broker.stop_order(plan["symbol"], opposite(plan["side"]), trade["qty_open"],
+                                               trade["current_sl"])
+            self.m.update_trade(trade["id"], sl_order_id=oid)
+        except Exception as e:
+            self.m.update_trade(trade["id"], sl_order_id=None)
+            self.m.remember("ProtectionAgent", "Naya SL order fail", f"Bot khud SL monitor karega: {e}", plan["id"])
+            await self._notify(f"⚠️ Plan #{plan['id']}: exchange par naya SL nahi laga, bot monitor kar raha hai")
+        return None
+
     async def _finish(self, plan: dict, trade: dict, outcome: str, price: float, order_id: str, ltp: float):
+        trade = self.m.get_trade(trade["id"]) or trade
+        if outcome == "STOPLOSS" and trade.get("current_sl") not in (None, plan["stoploss"]):
+            outcome = "TRAILING"  # SL khisak chuka tha (breakeven / trailing)
         pnl = (trade.get("realized_pnl") or 0) + self._pnl(plan, trade["entry_fill"], price, trade["qty_open"])
         self.m.close_trade(trade["id"], order_id, price, outcome, pnl)
         self.m.update_trade(trade["id"], qty_open=0)
         plan = self.m.get_plan(plan["id"])
         r = self.repeat_brain.think(plan, outcome)
-        icon = {"TARGET": "🎯", "PARTIAL": "🎯"}.get(outcome, "🔴")
+        icon = {"TARGET": "🎯", "PARTIAL": "🎯", "TRAILING": "🟢" if pnl >= 0 else "🔴"}.get(outcome, "🔴")
         await self._notify(f"{icon} Trade #{trade['trade_no']} {outcome} - plan #{plan['id']}\n"
                            f"{plan['symbol']} exit @ {price}, PnL {pnl:.4f}\n"
                            + ("🔁 Order repeat: agla trade arm" if r.action == "REPEAT" else "✅ System band"))

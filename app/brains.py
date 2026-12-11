@@ -105,7 +105,7 @@ class ExitBrain:
 class RepeatBrain:
     """Rules:
     - Kisi bhi trade me TARGET hit -> system CLOSE
-    - STOPLOSS hit aur trades < max (3) -> order REPEAT (same entry/SL/TP)
+    - STOPLOSS / TRAILING SL hit aur trades < max (3) -> order REPEAT (same entry/SL/TP)
     - 3rd trade ka outcome kuch bhi ho -> system CLOSE
     """
     name = "RepeatBrain"
@@ -116,12 +116,41 @@ class RepeatBrain:
     def think(self, plan: dict, outcome: str) -> Decision:
         sl_count = self.m.stoploss_count(plan["id"])  # memory se recall
         done = plan["trades_done"]
-        if outcome == "TARGET":
-            d = Decision("CLOSE", f"Trade #{done} TARGET hit 🎯 - system band")
+        if outcome in ("TARGET", "PARTIAL"):
+            d = Decision("CLOSE", f"Trade #{done} {outcome} hit 🎯 - system band")
         elif done >= plan["max_trades"]:
             d = Decision("CLOSE", f"Max {plan['max_trades']} trades pure ({sl_count} SL) - system band")
         else:
-            d = Decision("REPEAT", f"Trade #{done} STOPLOSS hit ({sl_count} SL ab tak) -> "
+            d = Decision("REPEAT", f"Trade #{done} {outcome} hit ({sl_count} SL ab tak) -> "
                                    f"trade #{done + 1} ke liye order dobara arm")
         self.m.remember(self.name, f"Outcome trade #{done}: {outcome}", d.action + " - " + d.reason, plan["id"])
         return d
+
+
+class TrailBrain:
+    """Breakeven + trailing stoploss.
+
+    R = entry fill se original SL ki doori.
+    - breakeven_r: price itne R favour me jaye to SL = entry (loss ka darr khatam)
+    - trail_r:     SL hamesha best price se itne R peeche chalta hai (sirf aage badhta hai)
+    """
+
+    def think(self, plan: dict, trade: dict, ltp: float):
+        buy = plan["side"] == "BUY"
+        entry = trade["entry_fill"]
+        r = abs(entry - plan["stoploss"]) or 1e-12
+        best = trade["best_price"] if trade.get("best_price") is not None else entry
+        best = max(best, ltp) if buy else min(best, ltp)
+        moved = (best - entry) / r if buy else (entry - best) / r
+        cur = trade["current_sl"] if trade.get("current_sl") is not None else plan["stoploss"]
+        better = (lambda a, b: a > b) if buy else (lambda a, b: a < b)
+        cand, note = cur, ""
+        if plan.get("breakeven_r") and moved >= plan["breakeven_r"] and better(entry, cand):
+            cand, note = entry, f"{plan['breakeven_r']}R profit: breakeven"
+        if plan.get("trail_r"):
+            t = best - plan["trail_r"] * r if buy else best + plan["trail_r"] * r
+            if better(t, cand):
+                cand, note = t, f"trailing {plan['trail_r']}R peeche"
+        if not better(cand, cur):
+            return None, best, ""
+        return round(cand, 8), best, note
