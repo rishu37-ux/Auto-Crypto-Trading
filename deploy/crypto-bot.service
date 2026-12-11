@@ -1,0 +1,15 @@
+# VPS par 24x7 chalane ke liye (Ubuntu): 
+#   sudo cp deploy/crypto-bot.service /etc/systemd/system/
+#   sudo systemctl enable --now crypto-bot
+[Unit]
+Description=Agentic Crypto Dashboard (Shark Exchange)
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/Auto-Crypto-Trading
+ExecStart=/opt/Auto-Crypto-Trading/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
