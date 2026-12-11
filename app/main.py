@@ -22,6 +22,7 @@ from .engine import Engine
 from .memory import BrainMemory
 from .notifier import Notifier
 from .price_stream import PriceStream
+from .telegram_bot import TelegramCommander
 from .symbols import POPULAR_SYMBOLS
 
 
@@ -56,6 +57,7 @@ engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2"))
                 settings=config.values)
 stream = PriceStream(config.values)
 engine.attach_stream(stream)
+commander = TelegramCommander(config.values, engine)
 WS_FIELDS = ("ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key")
 
 
@@ -63,7 +65,9 @@ WS_FIELDS = ("ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key")
 async def lifespan(_app):
     engine.start()
     stream.start()
+    commander.start()
     yield
+    await commander.stop()
     await stream.stop()
     await engine.stop()
 

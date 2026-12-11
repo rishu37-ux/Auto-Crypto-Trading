@@ -208,6 +208,17 @@
       <button class="btn" id="tgTest">📨 Test message</button>
     </div>
     <div class="hint">Alerts: plan armed, entry, stoploss, target, repeat, system band, expiry, cancel aur errors.</div>
+    <details><summary>Telegram se control (commands)</summary>
+      <pre class="out">/status   active plans, LTP, aaj ka PnL
+/plans    last 5 plans
+/pnl      overall stats
+/suggest BTCUSDT
+/arm BTCUSDT BUY 100 95 110 0.01 [max] [valid_h]
+/cancel 12
+/stopall
+/confirm 1234   (arm/cancel/stopall 2 min me confirm)</pre>
+      <div class="hint">Sirf upar wali CHAT ID se aaye commands chalte hain.</div>
+    </details>
     <pre class="out" id="tgOut" hidden></pre>
   </div>
 </main>
