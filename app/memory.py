@@ -65,6 +65,12 @@ PLAN_EXTRA = {
     "tp1": "REAL",           # partial booking level
     "tp1_pct": "REAL",       # TP1 par kitna % quantity book
     "context": "TEXT",       # plan ke waqt market ki halat (learning ke liye)
+    "order_type": "TEXT",    # is plan ka entry order type (khaali = settings wala)
+    "entry_order_id": "TEXT",     # exchange par pada entry order (limit / stop)
+    "entry_order_kind": "TEXT",   # T:LIMIT (trigger ke baad) | R:LIMIT | R:STOP_MARKET | R:STOP_LIMIT (pehle se rakha)
+    "entry_order_at": "REAL",
+    "entry_order_price": "REAL",
+    "exec_fallback": "INTEGER",   # 1 = exchange order fail hua, ab bot trigger se
 }
 TRADE_EXTRA = {
     "qty": "REAL",

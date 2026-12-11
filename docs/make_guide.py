@@ -188,7 +188,11 @@ TABLE([["Setting", "Default", "Docs me kya dekhna hai"],
        ["KEY HEADER", "api-key", "API key kis header me jaati hai"],
        ["SIGNATURE HEADER", "signature", "Signature kis header me jaata hai"],
        ["TIMESTAMP HEADER", "timestamp", "Timestamp header (na ho to khaali chhodo)"],
-       ["SIGNING", "HMAC-SHA256(secret, body)", "Kis cheez ka HMAC banta hai (3 options diye hain)"]],
+       ["SIGNING", "HMAC-SHA256(secret, body)", "Kis cheez ka HMAC banta hai (3 options diye hain)"],
+       ["ORDER TYPE FIELD / SIDE", "orderType / BUY", "Order type ka field naam; side bade ya chhote akshar"],
+       ["MARKET / LIMIT", "MARKET / LIMIT", "Order type ki values"],
+       ["STOP-MARKET / STOP-LIMIT", "STOP_MARKET / STOP_LIMIT", "Stop order type ki values"],
+       ["PRICE / STOP PRICE FIELD", "price / stopPrice", "Limit price aur trigger price ke field"]],
       [36, 58, 76])
 BOX("Ye defaults andaaze se hain: docs site is setup ke dauraan khul nahi payi thi. "
     "Docs se milana zaroori hai. Na mile to docs ka link/PDF developer ko bhejo, ek line ka badlaav hoga.")
@@ -304,8 +308,29 @@ LI("Phone me SSH tunnel app (jaise Termius) se tunnel banao, ya HTTPS domain lag
    "Chrome/Safari me dashboard kholo → menu → <b>Add to Home Screen</b>. App icon ban jayega.",
    "Trading data kabhi cache nahi hota: app hamesha live data dikhata hai.")
 
+story.append(CondPageBreak(110 * mm))
+H2("D13. Order types: kaunsa order kab (ExecutionBrain)")
+P("Settings → <b>Order types</b> me default chuno; har plan me Trade tab ke <b>ENTRY ORDER TYPE</b> se alag bhi.")
+TABLE([["Entry type", "Kaise kaam karta hai", "Kab"],
+       ["Auto (sifarish)", "Trigger par limit (entry + buffer). LIMIT KITNE SEC RUKE me na bhare to market, "
+                           "sirf agar price MAX SLIPPAGE % ke andar ho", "Zyada tar case: sasta bhi, trade bhi nahi chhootta"],
+       ["Market", "Trigger par seedha market", "Tez breakout, liquid coin"],
+       ["Limit", "Trigger par limit; na bhare to fallback (market ya intezaar)", "Price pakka chahiye"],
+       ["Stop-market", "Entry pehle se exchange par: breakout = stop, pullback = limit. Bot band ho tab bhi trigger",
+        "VPS / net bharose ka na ho"],
+       ["Stop-limit", "Stop jaisa, trigger ke baad limit. Gap me miss ho to bot fallback", "Slippage bilkul nahi chahiye"]],
+      [32, 92, 46])
+LI("<b>Stoploss exit</b>: hamesha <b>stop-market</b> rakho. Stop-limit gap me nahi bharta.",
+   "<b>Target exit</b>: <b>limit</b> target par pada rehta hai. Price sirf chhu ke laut jaye aur limit na bhare, "
+   "to bot backup market se nikal leta hai. Ya <b>take-profit market</b> chuno.",
+   "Price entry se MAX SLIPPAGE % se zyada door ho to bot peechha nahi karta: plan ARMED rehta hai.",
+   "<b>Fill report</b>: har type kitni baar bhara, average slippage, kitni der. ExecutionBrain isi data se "
+   "batata hai ki <i>aapke</i> exchange par kaunsa type sabse sasta pad raha hai (5+ orders ke baad).")
+BOX("Shark ke order type naam docs (orderType = MARKET / LIMIT / STOP_MARKET / STOP_LIMIT, price, stopPrice) se liye hain, "
+    "par asli API par test nahi hue. LIVE se pehle chhoti quantity se har type ek baar check karo.")
+
 story.append(CondPageBreak(120 * mm))
-H2("D13. Seekhne wale brains (Learning tab)")
+H2("D14. Seekhne wale brains (Learning tab)")
 P("Bot har band trade se seekhta hai: kya kaam kiya, kya galti hui. Paanch naye brains:")
 TABLE([["Brain", "Kya karta hai"],
        ["JournalBrain", "Har band trade ka hisaab: trend ke saath/ulta, SL kitne ATR, R:R, samay, slippage, "

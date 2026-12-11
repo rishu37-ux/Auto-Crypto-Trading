@@ -130,6 +130,7 @@ class PlanIn(BaseModel):
     trail_r: float | None = None      # trailing SL best price se itne R peeche
     tp1: float | None = None          # partial booking level
     tp1_pct: float | None = None      # TP1 par kitna % (default 50)
+    order_type: str | None = None     # entry order: auto/market/limit/stop_market/stop_limit (khaali = settings)
 
 
 class PriceIn(BaseModel):
@@ -297,6 +298,19 @@ class ConfigIn(BaseModel):
     leverage: str | None = None
     broker_sl_tp: str | None = None
     stop_order_type: str | None = None
+    order_type_field: str | None = None
+    side_case: str | None = None
+    price_field: str | None = None
+    market_order_type: str | None = None
+    limit_order_type: str | None = None
+    stop_limit_order_type: str | None = None
+    entry_order_type: str | None = None
+    sl_exit_type: str | None = None
+    tp_exit_type: str | None = None
+    limit_buffer_pct: str | None = None
+    limit_wait_sec: str | None = None
+    limit_fallback: str | None = None
+    max_slippage_pct: str | None = None
     tp_order_type: str | None = None
     stop_price_field: str | None = None
     order_status_path: str | None = None
@@ -401,7 +415,7 @@ async def create_plan(p: PlanIn):
         return await engine.create_plan(p.symbol, p.side, p.entry, p.stoploss, p.target,
                                         p.quantity, p.max_trades, p.valid_hours,
                                         breakeven_r=p.breakeven_r, trail_r=p.trail_r,
-                                        tp1=p.tp1, tp1_pct=p.tp1_pct)
+                                        tp1=p.tp1, tp1_pct=p.tp1_pct, order_type=p.order_type or None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:  # e.g. symbol ka price broker se nahi mila
@@ -625,3 +639,12 @@ def apply_tuning(a: ApplyIn):
     memory.remember("TunerBrain", "Setting apply ki (user ne)",
                     f"Suggest RR {a.rr}, ATR x{a.atr_mult}, valid {a.valid_hours}h (sirf naye suggestions par)")
     return _current_tuning()
+
+
+# ---------- ExecutionBrain: order types ka hisaab aur sifarish ----------
+@app.get("/api/execution", dependencies=[Depends(auth)])
+def execution_state():
+    keys = ("entry_order_type", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec",
+            "limit_fallback", "max_slippage_pct")
+    return {"prefs": {k: config.get(k) for k in keys}, "stats": engine.execb.stats(),
+            "advice": engine.execb.advise(), "recent": engine.execb.recent(15)}

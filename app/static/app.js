@@ -92,7 +92,8 @@ $("go").onclick = async () => {
     breakeven_r: $("breakeven_r").value ? +$("breakeven_r").value : null,
     trail_r: $("trail_r").value ? +$("trail_r").value : null,
     tp1: $("tp1").value ? +$("tp1").value : null,
-    tp1_pct: $("tp1").value ? +$("tp1_pct").value : null };
+    tp1_pct: $("tp1").value ? +$("tp1_pct").value : null,
+    order_type: $("order_type").value || null };
   const smart = !!(body.tp1 || body.breakeven_r || body.trail_r);
   let coachTxt = "";
   try {
@@ -101,7 +102,7 @@ $("go").onclick = async () => {
     if (c.blocked && c.blocked.length) { $("err").textContent = "⛔ Aapka rule ye plan rok raha hai: " + c.blocked.join("; "); return; }
     coachTxt = coachText(c);
   } catch (e) {}
-  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}${body.tp1 ? "  TP1 " + body.tp1 + " (" + body.tp1_pct + "%)" : ""}${coachTxt ? "\n\n🧠 Coach:\n" + coachTxt : ""}\n\nArm karein?`)) return;
+  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, entry order: ${body.order_type || "settings (" + ($("c_entry_order_type").value || "auto") + ")"}, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n${body.breakeven_r ? "Breakeven " + body.breakeven_r + "R  " : ""}${body.trail_r ? "Trailing " + body.trail_r + "R" : ""}${body.tp1 ? "  TP1 " + body.tp1 + " (" + body.tp1_pct + "%)" : ""}${coachTxt ? "\n\n🧠 Coach:\n" + coachTxt : ""}\n\nArm karein?`)) return;
   try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
 };
 
@@ -166,7 +167,7 @@ async function refresh() {
       <td>${p.id}</td><td>${esc(p.symbol)}</td><td class="${p.side === "BUY" ? "pos" : "neg"}">${p.side}</td>
       <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}${(() => { const o = p.trades.find(t => t.outcome === "OPEN"); return o && o.current_sl != null && o.current_sl !== p.stoploss ? ` <span class="pos" title="Abhi ka (trailing) SL">→ ${fmt(o.current_sl)}</span>` : ""; })()}</td><td class="num">${fmt(p.target)}</td>
       <td class="num">${fmt(p.quantity)}</td><td class="dots">${dots}</td>
-      <td class="st ${p.status}">${p.status}${exp}</td>
+      <td class="st ${p.status}">${p.status}${exp}${p.entry_order_id ? ` <span class="muted" title="Exchange par pada entry order">⏳ ${esc((p.entry_order_kind || "").slice(2))} @ ${fmt(p.entry_order_price)}</span>` : ""}</td>
       <td class="num ${cls(pnl)}">${p.trades.some(t => t.pnl != null) ? fmtPnl(pnl) : "–"}</td>
       <td>${active ? `<button class="small-btn" onclick="cancelPlan(${p.id})">Cancel</button>` : ""}</td></tr>`;
   }).join("") : `<tr><td colspan="11" class="empty">Koi plan nahi. Left side se pehla order arm karo.</td></tr>`;
@@ -311,6 +312,8 @@ async function applyTune() {
 const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id",
   "daily_max_loss", "max_plans_per_day", "ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key",
   "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path",
+  "order_type_field", "side_case", "price_field", "market_order_type", "limit_order_type", "stop_limit_order_type",
+  "entry_order_type", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec", "limit_fallback", "max_slippage_pct",
   "learning_mode", "learn_min_samples", "learn_from"];
 let cfgApplied = false;
 const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
@@ -328,7 +331,21 @@ function fillCfg(c) {
   }
   $("tgState").innerHTML = c.has_telegram ? '<span class="dot ok"></span>Configured' : '<span class="dot"></span>Off';
 }
-async function loadCfg() { try { fillCfg(await api("/api/broker/config")); } catch (e) {} }
+async function loadCfg() { try { fillCfg(await api("/api/broker/config")); loadExec(); } catch (e) {} }
+const PURPOSE = { entry: "Entry", sl: "Stoploss exit", tp: "Target exit" };
+async function loadExec() {
+  let d;
+  try { d = await api("/api/execution"); } catch (e) { return; }
+  $("order_type").options[0].textContent = `Settings wala (${d.prefs.entry_order_type})`;
+  $("exAdvice").innerHTML = d.advice.tips.map(t => `<div class="coach" style="margin-top:8px">🧠 ${esc(t)}</div>`).join("");
+  $("exStats").innerHTML = d.stats.length ? d.stats.map(r => `<tr><td>${PURPOSE[r.purpose] || r.purpose}</td><td>${esc(r.label)}</td>
+    <td class="num">${r.n}</td><td class="num ${r.fill_rate < 70 ? "neg" : "pos"}">${r.fill_rate}%</td>
+    <td class="num ${cls(-(r.avg_slip || 0))}">${r.avg_slip == null ? "–" : r.avg_slip.toFixed(3)}</td>
+    <td class="num">${r.avg_wait == null ? "–" : r.avg_wait.toFixed(1) + "s"}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">Abhi koi order nahi. Har order ka fill aur slippage yahan aayega.</td></tr>`;
+}
+$("exSave").onclick = async () => { try { await saveCfg(); show("exOut", "Saved ✓ (naye triggers par lagu)"); } catch (e) { show("exOut", "❌ " + e.message); } };
+$("exRefresh").onclick = loadExec;
 async function saveCfg() { const body = {}; CFG.forEach(k => body[k] = $("c_" + k).value); const c = await api("/api/broker/config", body); fillCfg(c); return c; }
 
 $("saveBtn").onclick = async () => { try { await saveCfg(); show("connOut", "Saved ✓"); } catch (e) { show("connOut", "❌ " + e.message); } };

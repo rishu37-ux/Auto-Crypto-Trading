@@ -33,11 +33,15 @@ class PaperBroker(Broker):
         for oid, o in list(self.pending.items()):
             if o["symbol"] != symbol:
                 continue
-            exit_buy = o["side"] == "BUY"  # BUY exit = SELL position ka exit
+            exit_buy = o["side"] == "BUY"  # BUY order: stop upar trigger, limit neeche bharti
+            if o["kind"] == "STOP_LIMIT":
+                if not (price >= o["price"] if exit_buy else price <= o["price"]):
+                    continue
+                o.update(kind="LIMIT", price=o["limit"])  # trigger hua: ab limit order hai
             if o["kind"] == "STOP":
                 hit = price >= o["price"] if exit_buy else price <= o["price"]
                 fill = price  # stop-market: jo price mila
-            else:
+            else:  # TP / LIMIT
                 hit = price <= o["price"] if exit_buy else price >= o["price"]
                 fill = o["price"]  # limit: apne price par
             if hit:
@@ -56,11 +60,37 @@ class PaperBroker(Broker):
         self.status[oid] = OrderStatus("FILLED", price)
         return OrderResult(order_id=oid, avg_price=price)
 
-    def _rest(self, kind, symbol, side, qty, price) -> str:
+    def _rest(self, kind, symbol, side, qty, price, limit=None) -> str:
         oid = f"PAPER-{kind}-{next(self._ids)}"
-        self.pending[oid] = {"kind": kind, "symbol": symbol.upper(), "side": side, "qty": qty, "price": price}
+        self.pending[oid] = {"kind": kind, "symbol": symbol.upper(), "side": side, "qty": qty, "price": price,
+                             "limit": limit}
         self.status[oid] = OrderStatus("OPEN")
         return oid
+
+    async def place_order(self, symbol, side, quantity, kind, price=None, stop_price=None, reduce_only=False):
+        symbol = symbol.upper()
+        if kind == "MARKET":
+            return await self.market_order(symbol, side, quantity)
+        ltp = await self.get_ltp(symbol)
+        if kind == "LIMIT":
+            if (ltp <= price) if side == "BUY" else (ltp >= price):  # marketable: abhi ke price par bhar jayega
+                oid = f"PAPER-LIMIT-{next(self._ids)}"
+                self.orders.append({"id": oid, "symbol": symbol, "side": side, "qty": quantity, "price": ltp,
+                                    "kind": "LIMIT"})
+                self.status[oid] = OrderStatus("FILLED", ltp)
+                return OrderResult(oid, ltp, "FILLED")
+            oid = self._rest("LIMIT", symbol, side, quantity, price)
+        elif kind == "STOP_MARKET":
+            oid = self._rest("STOP", symbol, side, quantity, stop_price)
+        elif kind == "STOP_LIMIT":
+            oid = self._rest("STOP_LIMIT", symbol, side, quantity, stop_price, limit=price)
+        elif kind == "TAKE_PROFIT":
+            oid = self._rest("TP", symbol, side, quantity, stop_price)
+        else:
+            raise ValueError(f"Anjaan order kind {kind}")
+        self._match(symbol, ltp)  # pehle se trigger level paar ho to turant
+        st = self.status[oid]
+        return OrderResult(oid, st.avg_price, st.status)
 
     async def stop_order(self, symbol, side, quantity, stop_price) -> str:
         return self._rest("STOP", symbol, side, quantity, stop_price)

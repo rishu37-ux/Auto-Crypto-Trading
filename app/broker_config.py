@@ -27,9 +27,16 @@ FIELDS = {
     "leverage": ("SHARK_LEVERAGE", "1"),
     # Broker-side SL/TP (1 = entry ke turant baad exchange par stop + target orders)
     "broker_sl_tp": ("BROKER_SL_TP", "1"),
-    "stop_order_type": ("SHARK_STOP_ORDER_TYPE", "stop_market"),
-    "tp_order_type": ("SHARK_TP_ORDER_TYPE", "take_profit_market"),
-    "stop_price_field": ("SHARK_STOP_PRICE_FIELD", "stop_price"),
+    # Order API ke naam (Shark docs: orderType = MARKET / LIMIT / STOP_MARKET / STOP_LIMIT, price, stopPrice)
+    "order_type_field": ("SHARK_ORDER_TYPE_FIELD", "orderType"),
+    "side_case": ("SHARK_SIDE_CASE", "upper"),           # upper = BUY/SELL, lower = buy/sell
+    "price_field": ("SHARK_PRICE_FIELD", "price"),
+    "market_order_type": ("SHARK_MARKET_ORDER_TYPE", "MARKET"),
+    "limit_order_type": ("SHARK_LIMIT_ORDER_TYPE", "LIMIT"),
+    "stop_order_type": ("SHARK_STOP_ORDER_TYPE", "STOP_MARKET"),
+    "stop_limit_order_type": ("SHARK_STOP_LIMIT_ORDER_TYPE", "STOP_LIMIT"),
+    "tp_order_type": ("SHARK_TP_ORDER_TYPE", "TAKE_PROFIT_MARKET"),
+    "stop_price_field": ("SHARK_STOP_PRICE_FIELD", "stopPrice"),
     "order_status_path": ("SHARK_ORDER_STATUS_PATH", "/api/v1/orders/status"),
     "cancel_path": ("SHARK_CANCEL_PATH", "/api/v1/orders/cancel"),
     "candles_path": ("SHARK_CANDLES_PATH", "/api/v1/market/candles"),
@@ -44,6 +51,14 @@ FIELDS = {
     # Telegram alerts (BotFather se token, chat id @userinfobot se)
     "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
     "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),
+    # Order execution preferences (ExecutionBrain)
+    "entry_order_type": ("ENTRY_ORDER_TYPE", "auto"),     # auto | market | limit | stop_market | stop_limit
+    "sl_exit_type": ("SL_EXIT_TYPE", "stop_market"),       # stop_market | stop_limit
+    "tp_exit_type": ("TP_EXIT_TYPE", "limit"),             # limit | take_profit
+    "limit_buffer_pct": ("LIMIT_BUFFER_PCT", "0.1"),       # limit price entry se kitna % aage tak
+    "limit_wait_sec": ("LIMIT_WAIT_SEC", "10"),            # limit itne sec me na bhare to fallback
+    "limit_fallback": ("LIMIT_FALLBACK", "market"),        # market | wait
+    "max_slippage_pct": ("MAX_SLIPPAGE_PCT", "0.5"),       # fallback market isse zyada door na ho
     # Adaptive learning (seekhne wale brains). Kuch bhi apne aap live par lagu nahi hota
     "learning_mode": ("LEARNING_MODE", "on"),          # on | off
     "learn_min_samples": ("LEARN_MIN_SAMPLES", "8"),   # sabak ke liye kam se kam trades
@@ -83,6 +98,18 @@ class BrokerConfig:
                     raise ValueError
             except ValueError:
                 raise ValueError(f"{k} 0 ya usse zyada number hona chahiye")
+        for k, allowed in (("entry_order_type", ("auto", "market", "limit", "stop_market", "stop_limit")),
+                           ("sl_exit_type", ("stop_market", "stop_limit")), ("tp_exit_type", ("limit", "take_profit")),
+                           ("limit_fallback", ("market", "wait")), ("side_case", ("upper", "lower"))):
+            if self.values[k] not in allowed:
+                raise ValueError(f"{k}: {' / '.join(allowed)} me se chuno")
+        for k, lo, hi in (("limit_buffer_pct", 0, 2), ("limit_wait_sec", 0, 300), ("max_slippage_pct", 0, 5)):
+            try:
+                v = float(self.values[k])
+            except ValueError:
+                raise ValueError(f"{k} number hona chahiye")
+            if not lo <= v <= hi:
+                raise ValueError(f"{k} {lo}-{hi} ke beech")
         if self.values["learning_mode"] not in ("on", "off"):
             raise ValueError("learning_mode on ya off")
         if self.values["learn_from"] not in ("live", "all"):

@@ -17,6 +17,10 @@ aur **stoploss hit hone par order repeat** (max 3 trades).
 - **Telegram:** har step ka alert + commands (/status, /arm, /cancel, /stopall ... `/confirm` code ke saath).
 - **Login + 2FA + users:** admin / viewer roles, Google Authenticator, audit log, brute-force lock.
 - **Mobile app (PWA):** phone browser me "Add to Home Screen".
+- **Order types (ExecutionBrain):** entry auto / market / limit / stop-market / stop-limit (settings me default,
+  har plan me alag bhi). Limit na bhare to timeout ke baad market fallback (max slippage ke andar);
+  stop-market / stop-limit entry pehle se exchange par. SL stop-market, TP limit ya take-profit. Har order ka
+  fill % aur slippage report, aur usi data se sifarish ki kaunsa type behtar.
 - **Adaptive learning (🧠 Learning tab):** JournalBrain har trade ka context likhta hai, LearningBrain
   galtiyan / achhe patterns dhoondhta hai (sirf kaafi trades aur statistically pakka fark ho tab),
   CoachBrain naye plan se pehle sabak dikhata hai, ReviewBrain roz 5:30 IST review, TunerBrain

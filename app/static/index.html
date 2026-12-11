@@ -61,6 +61,15 @@
         <div><label>VALID FOR (entry)</label>
           <select id="valid_hours"><option value="">No limit</option><option value="4">4 ghante</option><option value="8">8 ghante</option><option value="12">12 ghante</option><option value="24" selected>24 ghante</option><option value="48">48 ghante</option><option value="72">72 ghante</option></select></div>
       </div>
+      <label>ENTRY ORDER TYPE</label>
+      <select id="order_type">
+        <option value="">Settings wala (auto)</option>
+        <option value="auto">Auto: limit, na bhare to market</option>
+        <option value="market">Market: hamesha bharega</option>
+        <option value="limit">Limit: price pakka</option>
+        <option value="stop_market">Stop-market: pehle se exchange par</option>
+        <option value="stop_limit">Stop-limit: pehle se exchange par</option>
+      </select>
       <details id="smart">
         <summary>Smart exit (optional): partial booking, breakeven, trailing SL</summary>
         <div class="row2">
@@ -261,11 +270,22 @@
         <div><label>KEY HEADER</label><input id="c_key_header"></div>
         <div><label>SIGNATURE HEADER</label><input id="c_sign_header"></div>
       </div>
-      <div class="row2">
-        <div><label>STOP ORDER TYPE</label><input id="c_stop_order_type"></div>
-        <div><label>TARGET ORDER TYPE</label><input id="c_tp_order_type"></div>
+      <div class="hint">Order API ke naam (Shark docs: orderType = MARKET / LIMIT / STOP_MARKET / STOP_LIMIT, price, stopPrice).</div>
+      <div class="row3">
+        <div><label>ORDER TYPE FIELD</label><input id="c_order_type_field"></div>
+        <div><label>SIDE</label><select id="c_side_case"><option value="upper">BUY / SELL</option><option value="lower">buy / sell</option></select></div>
+        <div><label>PRICE FIELD</label><input id="c_price_field"></div>
       </div>
-      <label>STOP PRICE FIELD</label><input id="c_stop_price_field">
+      <div class="row3">
+        <div><label>MARKET</label><input id="c_market_order_type"></div>
+        <div><label>LIMIT</label><input id="c_limit_order_type"></div>
+        <div><label>STOP PRICE FIELD</label><input id="c_stop_price_field"></div>
+      </div>
+      <div class="row3">
+        <div><label>STOP-MARKET</label><input id="c_stop_order_type"></div>
+        <div><label>STOP-LIMIT</label><input id="c_stop_limit_order_type"></div>
+        <div><label>TAKE-PROFIT</label><input id="c_tp_order_type"></div>
+      </div>
       <div class="row2">
         <div><label>ORDER STATUS PATH</label><input id="c_order_status_path"></div>
         <div><label>CANCEL PATH</label><input id="c_cancel_path"></div>
@@ -322,6 +342,48 @@
     </div>
     <div class="btns" style="grid-template-columns:1fr"><button class="btn" id="nuBtn">➕ User add karo</button></div>
     <pre class="out" id="usersOut" hidden></pre>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Order types (ExecutionBrain)</h2></div>
+    <label>ENTRY ORDER</label>
+    <select id="c_entry_order_type">
+      <option value="auto">Auto (sifarish): trigger par limit, na bhare to market</option>
+      <option value="market">Market: hamesha bharta hai, slippage ho sakti hai</option>
+      <option value="limit">Limit: trigger par limit, na bhare to fallback</option>
+      <option value="stop_market">Stop-market: entry pehle se exchange par</option>
+      <option value="stop_limit">Stop-limit: exchange par, gap me miss ho sakta hai</option>
+    </select>
+    <div class="row2">
+      <div><label>STOPLOSS EXIT</label><select id="c_sl_exit_type">
+        <option value="stop_market">Stop-market (sifarish)</option><option value="stop_limit">Stop-limit</option></select></div>
+      <div><label>TARGET EXIT</label><select id="c_tp_exit_type">
+        <option value="limit">Limit (sifarish)</option><option value="take_profit">Take-profit market</option></select></div>
+    </div>
+    <div class="row2">
+      <div><label>LIMIT BUFFER %</label><input id="c_limit_buffer_pct" type="number" step="0.01" min="0"></div>
+      <div><label>LIMIT KITNE SEC RUKE</label><input id="c_limit_wait_sec" type="number" min="0"></div>
+    </div>
+    <div class="row2">
+      <div><label>LIMIT NA BHARE TO</label><select id="c_limit_fallback">
+        <option value="market">Market (slippage limit ke andar)</option><option value="wait">Intezaar (dobara limit)</option></select></div>
+      <div><label>MAX SLIPPAGE %</label><input id="c_max_slippage_pct" type="number" step="0.05" min="0"></div>
+    </div>
+    <details><summary>Kaunsa type kab?</summary>
+      <ul class="rules">
+        <li><b>Market</b>: hamesha bharta hai. Patle order book me slippage.</li>
+        <li><b>Limit</b>: price pakka (entry + buffer). Shark par kam liquidity me aksar nahi bharta, isliye timeout ke baad fallback.</li>
+        <li><b>Auto</b>: liquidity ho to limit se sasta, warna market. Trade nahi chhootta, aur max slippage se zyada door price ka peechha nahi karta.</li>
+        <li><b>Stop-market</b>: entry exchange par pehle se (breakout = stop, pullback = limit). Bot / VPS band ho tab bhi trigger.</li>
+        <li><b>Stop-limit</b>: stop jaisa, par trigger ke baad limit. Gap me miss ho sakta hai, tab bot fallback karta hai.</li>
+        <li><b>SL hamesha stop-market</b> rakho: stop-limit gap me nahi bharta (bot backup market se nikalta hai, par der ho sakti hai).</li>
+      </ul>
+    </details>
+    <div class="btns"><button class="btn" id="exSave">💾 Save</button><button class="btn" id="exRefresh">📊 Fill report</button></div>
+    <pre class="out" id="exOut" hidden></pre>
+    <div id="exAdvice"></div>
+    <div class="table-wrap"><table><thead><tr><th>Kaam</th><th>Type</th><th>Orders</th><th>Fill %</th><th>Slip %</th><th>Wait</th></tr></thead>
+      <tbody id="exStats"></tbody></table></div>
   </div>
 
   <div class="card">

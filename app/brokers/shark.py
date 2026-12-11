@@ -93,49 +93,56 @@ class SharkBroker(Broker):
         return float(price)
 
     # ---------- orders ----------
-    async def market_order(self, symbol: str, side: str, quantity: float) -> OrderResult:
-        payload = {
-            "symbol": symbol,
-            "side": side.lower(),
-            "order_type": "market_order",
-            "quantity": quantity,
-        }
-        if self.cfg.get("market") == "futures":
-            payload["leverage"] = int(float(self.cfg.get("leverage") or 1))
-        data = await self._private("POST", self.cfg["order_path"], payload)
-        order = _first(data, "data", "order", "result", default=data)
-        if isinstance(order, list):
-            order = order[0] if order else {}
-        oid = str(_first(order, "id", "order_id", "orderId", default="?"))
-        avg = _first(order, "avg_price", "avgPrice", "price_per_unit", "price")
-        avg = float(avg) if avg else await self.get_ltp(symbol)
-        return OrderResult(order_id=oid, avg_price=avg, status=str(_first(order, "status", default="PLACED")))
+    TYPE_KEYS = {"MARKET": ("market_order_type", "MARKET"), "LIMIT": ("limit_order_type", "LIMIT"),
+                 "STOP_MARKET": ("stop_order_type", "STOP_MARKET"),
+                 "STOP_LIMIT": ("stop_limit_order_type", "STOP_LIMIT"),
+                 "TAKE_PROFIT": ("tp_order_type", "TAKE_PROFIT_MARKET")}
 
-    # ---------- protective SL / TP ----------
-    async def _conditional(self, order_type: str, symbol: str, side: str, quantity: float, price: float) -> str:
-        payload = {
-            "symbol": symbol,
-            "side": side.lower(),
-            "order_type": order_type,
-            "quantity": quantity,
-            self.cfg.get("stop_price_field") or "stop_price": price,
-        }
+    def order_payload(self, symbol, side, quantity, kind, price=None, stop_price=None, reduce_only=False) -> dict:
+        key, default = self.TYPE_KEYS[kind]
+        side = side.upper() if self.cfg.get("side_case", "upper") == "upper" else side.lower()
+        payload = {"symbol": symbol, "side": side,
+                   self.cfg.get("order_type_field") or "orderType": self.cfg.get(key) or default,
+                   "quantity": quantity}
+        if price is not None:
+            payload[self.cfg.get("price_field") or "price"] = price
+        if stop_price is not None:
+            payload[self.cfg.get("stop_price_field") or "stopPrice"] = stop_price
         if self.cfg.get("market") == "futures":
-            payload["reduce_only"] = True  # sirf position band kare, nayi na khole
-        data = await self._private("POST", self.cfg["order_path"], payload)
+            if reduce_only:
+                payload["reduce_only"] = True  # sirf position band kare, nayi na khole
+            else:
+                payload["leverage"] = int(float(self.cfg.get("leverage") or 1))
+        return payload
+
+    async def place_order(self, symbol, side, quantity, kind, price=None, stop_price=None, reduce_only=False):
+        data = await self._private("POST", self.cfg["order_path"],
+                                   self.order_payload(symbol, side, quantity, kind, price, stop_price, reduce_only))
         order = _first(data, "data", "order", "result", default=data)
         if isinstance(order, list):
             order = order[0] if order else {}
         oid = _first(order, "id", "order_id", "orderId")
         if oid is None:
             raise RuntimeError(f"Order id nahi mila: {str(data)[:300]}")
-        return str(oid)
+        raw = str(_first(order, "status", "state", default="")).lower()
+        avg = _first(order, "avg_price", "avgPrice", "price_per_unit")
+        if kind == "MARKET":
+            avg = avg or _first(order, "price")
+            return OrderResult(str(oid), float(avg) if avg else await self.get_ltp(symbol), "FILLED")
+        filled = raw in ("filled", "closed", "executed", "complete", "completed")
+        return OrderResult(str(oid), float(avg) if avg else None, "FILLED" if filled else "OPEN")
 
+    async def market_order(self, symbol: str, side: str, quantity: float) -> OrderResult:
+        return await self.place_order(symbol, side, quantity, "MARKET")
+
+    # ---------- protective SL / TP ----------
     async def stop_order(self, symbol, side, quantity, stop_price) -> str:
-        return await self._conditional(self.cfg.get("stop_order_type", "stop_market"), symbol, side, quantity, stop_price)
+        return (await self.place_order(symbol, side, quantity, "STOP_MARKET", stop_price=stop_price,
+                                       reduce_only=True)).order_id
 
     async def take_profit_order(self, symbol, side, quantity, price) -> str:
-        return await self._conditional(self.cfg.get("tp_order_type", "take_profit_market"), symbol, side, quantity, price)
+        return (await self.place_order(symbol, side, quantity, "TAKE_PROFIT", stop_price=price,
+                                       reduce_only=True)).order_id
 
     async def order_status(self, symbol, order_id) -> OrderStatus:
         data = await self._private("POST", self.cfg["order_status_path"], {"id": order_id, "symbol": symbol})
@@ -144,11 +151,14 @@ class SharkBroker(Broker):
             order = order[0] if order else {}
         raw = str(_first(order, "status", "state", default="")).lower()
         avg = _first(order, "avg_price", "avgPrice", "price_per_unit")
+        avg = float(avg) if avg else None
+        fq = _first(order, "filled_quantity", "filledQty", "executedQty", "filled_qty", "executed_quantity")
+        fq = float(fq) if fq is not None else None
         if raw in ("filled", "closed", "executed", "complete", "completed"):
-            return OrderStatus("FILLED", float(avg) if avg else None)
+            return OrderStatus("FILLED", avg, fq)
         if raw in ("cancelled", "canceled", "rejected", "expired"):
-            return OrderStatus("CANCELLED")
-        return OrderStatus("OPEN")
+            return OrderStatus("CANCELLED", avg, fq)
+        return OrderStatus("OPEN", avg, fq)
 
     async def cancel_order(self, symbol, order_id) -> None:
         await self._private("POST", self.cfg["cancel_path"], {"id": order_id, "symbol": symbol})

@@ -47,7 +47,8 @@ def test_ltp_and_signed_order(tmp_path):
     req = seen[-1]
     body = req.content.decode()
     payload = json.loads(body)
-    assert payload["side"] == "buy" and payload["quantity"] == 0.01 and payload["leverage"] == 1
+    assert payload["side"] == "BUY" and payload["quantity"] == 0.01 and payload["leverage"] == 1
+    assert payload["orderType"] == "MARKET"
     assert req.headers["api-key"] == "KEY123"
     assert req.headers["signature"] == hmac.new(b"SECRET", body.encode(), hashlib.sha256).hexdigest()
 

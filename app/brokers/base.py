@@ -2,17 +2,22 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 
+# Order kinds jo engine use karta hai (broker inhe apne API naam me badalta hai)
+ORDER_KINDS = ("MARKET", "LIMIT", "STOP_MARKET", "STOP_LIMIT", "TAKE_PROFIT")
+
+
 @dataclass
 class OrderResult:
     order_id: str
-    avg_price: float
-    status: str = "FILLED"
+    avg_price: float | None
+    status: str = "FILLED"   # FILLED | OPEN
 
 
 @dataclass
 class OrderStatus:
     status: str              # OPEN | FILLED | CANCELLED
     avg_price: float | None = None
+    filled_qty: float | None = None   # partial fill ho to kitna bhara
 
 
 class Broker(ABC):
@@ -28,6 +33,14 @@ class Broker(ABC):
     @abstractmethod
     async def market_order(self, symbol: str, side: str, quantity: float) -> OrderResult:
         """side: BUY | SELL"""
+
+    async def place_order(self, symbol: str, side: str, quantity: float, kind: str, price: float | None = None,
+                          stop_price: float | None = None, reduce_only: bool = False) -> OrderResult:
+        """kind: MARKET | LIMIT (price) | STOP_MARKET (stop_price) | STOP_LIMIT (stop_price + price) |
+        TAKE_PROFIT (stop_price). reduce_only=True = sirf position band kare."""
+        if kind == "MARKET":
+            return await self.market_order(symbol, side, quantity)
+        raise NotImplementedError(f"{self.name} broker {kind} order nahi rakhta")
 
     # ---- protective orders (optional) ----
     async def stop_order(self, symbol: str, side: str, quantity: float, stop_price: float) -> str:
