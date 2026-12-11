@@ -1,0 +1,186 @@
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const fmt = n => n == null ? "–" : (+n).toLocaleString("en-IN", { maximumFractionDigits: 6 });
+const fmtPnl = n => n == null ? "–" : (n > 0 ? "+" : "") + (+n).toLocaleString("en-IN", { maximumFractionDigits: 4 });
+const cls = n => n > 0 ? "pos" : n < 0 ? "neg" : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const time = ts => ts ? new Date(ts * 1000).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" }) : "–";
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail || j));
+  return j;
+}
+function show(id, text) { $(id).hidden = false; $(id).textContent = text; }
+
+// ---------- tabs ----------
+let tab = "trade";
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + tab));
+  if (tab === "history") loadHistory();
+  if (tab === "settings") loadCfg();
+});
+
+// ---------- trade form ----------
+let side = "BUY";
+document.querySelectorAll(".sides button").forEach(b => b.onclick = () => {
+  side = b.dataset.side;
+  document.querySelectorAll(".sides button").forEach(x => x.classList.toggle("on", x === b));
+  preview();
+});
+
+api("/api/symbols").then(list => {
+  $("symbolList").innerHTML = list.map(s => `<option value="${esc(s.symbol)}">${esc(s.name)}</option>`).join("");
+}).catch(() => {});
+
+$("ltpBtn").onclick = async () => {
+  try { const r = await api("/api/ltp?symbol=" + encodeURIComponent($("symbol").value)); $("ltpHint").textContent = `${r.symbol} LTP: ${fmt(r.ltp)}`; }
+  catch (e) { $("ltpHint").textContent = "❌ " + e.message; }
+};
+
+function vals() {
+  return { entry: +$("entry").value, sl: +$("stoploss").value, tp: +$("target").value, risk: +$("risk").value, qty: +$("quantity").value };
+}
+function preview() {
+  const { entry, sl, tp, risk, qty } = vals();
+  if (!entry || !sl || !tp) { $("preview").textContent = "Entry / SL / Target bharo…"; return; }
+  const okOrder = side === "BUY" ? sl < entry && entry < tp : tp < entry && entry < sl;
+  if (!okOrder) { $("preview").innerHTML = `<span class="neg">${side === "BUY" ? "BUY: SL < Entry < Target" : "SELL: Target < Entry < SL"} hona chahiye</span>`; return; }
+  const r = Math.abs(entry - sl), w = Math.abs(tp - entry);
+  if (risk > 0) $("quantity").value = +(risk / r).toPrecision(6);
+  const q = +$("quantity").value || qty, mt = +$("max_trades").value;
+  $("preview").innerHTML = `R:R = 1 : ${(w / r).toFixed(2)} &nbsp;·&nbsp; SL par loss ≈ <span class="neg">${fmt((r * q).toFixed(4))}</span>`
+    + ` &nbsp;·&nbsp; TP par profit ≈ <span class="pos">${fmt((w * q).toFixed(4))}</span><br>Worst case (${mt} SL) ≈ <span class="neg">${fmt((r * q * mt).toFixed(4))}</span>`;
+}
+["entry", "stoploss", "target", "risk", "quantity", "max_trades"].forEach(id => $(id).addEventListener("input", preview));
+
+$("go").onclick = async () => {
+  $("err").textContent = "";
+  const body = { symbol: $("symbol").value.trim().toUpperCase(), side,
+    entry: +$("entry").value, stoploss: +$("stoploss").value, target: +$("target").value,
+    quantity: +$("quantity").value, max_trades: +$("max_trades").value,
+    valid_hours: $("valid_hours").value ? +$("valid_hours").value : null };
+  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades, valid ${body.valid_hours ? body.valid_hours + "h" : "no limit"}\n\nArm karein?`)) return;
+  try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
+};
+
+$("simBtn").onclick = async () => {
+  try { await api("/api/paper/price", { symbol: $("symbol").value.trim().toUpperCase(), price: +$("simPrice").value }); refresh(); }
+  catch (e) { alert(e.message); }
+};
+
+$("stopAll").onclick = async () => {
+  if (!confirm("STOP ALL: saare active plans cancel honge aur open positions market par band hongi. Pakka?")) return;
+  try { const r = await api("/api/stop-all", {}); alert(`${r.cancelled} plan(s) band kiye`); refresh(); } catch (e) { alert(e.message); }
+};
+
+async function cancelPlan(id) {
+  if (!confirm(`Plan #${id} cancel karein? Open position ho to market pe square-off hogi.`)) return;
+  try { await api(`/api/plans/${id}/cancel`, {}); refresh(); } catch (e) { alert(e.message); }
+}
+
+// ---------- live state ----------
+async function refresh() {
+  let s;
+  try { s = await api("/api/state"); } catch (e) { return; }
+  $("broker").textContent = "broker: " + s.broker;
+  $("paperCard").hidden = s.broker !== "paper";
+  $("connState").innerHTML = s.broker === "shark" ? '<span class="dot ok"></span>LIVE' : '<span class="dot"></span>Paper mode';
+  const l = Object.entries(s.ltp);
+  $("ltpPill").textContent = l.length ? l.map(([k, v]) => `${k}: ${fmt(v)}`).join("  ") : "LTP: –";
+
+  $("plans").innerHTML = s.plans.length ? s.plans.map(p => {
+    const pnl = p.trades.reduce((a, t) => a + (t.pnl || 0), 0);
+    const dots = Array.from({ length: p.max_trades }, (_, i) => `<span class="${p.trades[i]?.outcome || ""}" title="${p.trades[i]?.outcome || "pending"}"></span>`).join("");
+    const active = p.status === "ARMED" || p.status === "IN_TRADE";
+    const exp = p.expires_at && p.status === "ARMED" ? ` <span class="muted" title="Entry valid till">⌛${time(p.expires_at)}</span>` : "";
+    return `<tr title="${esc(p.close_reason)}">
+      <td>${p.id}</td><td>${esc(p.symbol)}</td><td class="${p.side === "BUY" ? "pos" : "neg"}">${p.side}</td>
+      <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}</td><td class="num">${fmt(p.target)}</td>
+      <td class="num">${fmt(p.quantity)}</td><td class="dots">${dots}</td>
+      <td class="st ${p.status}">${p.status}${exp}</td>
+      <td class="num ${cls(pnl)}">${p.trades.some(t => t.pnl != null) ? fmtPnl(pnl) : "–"}</td>
+      <td>${active ? `<button class="small-btn" onclick="cancelPlan(${p.id})">Cancel</button>` : ""}</td></tr>`;
+  }).join("") : `<tr><td colspan="11" class="empty">Koi plan nahi. Left side se pehla order arm karo.</td></tr>`;
+
+  $("log").innerHTML = s.brain_log.map(b => `<div>
+    <span class="t">${new Date(b.ts * 1000).toLocaleTimeString()}</span>
+    <span class="agent">${esc(b.agent)}</span>${b.plan_id ? ` <span class="muted">plan #${b.plan_id}</span>` : ""}<br>
+    <span class="muted">${esc(b.thought)}</span> → ${esc(b.decision)}</div>`).join("");
+}
+
+// ---------- history & stats ----------
+function tile(k, v, s = "", c = "") { return `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`; }
+
+function drawEquity(curve) {
+  const svg = $("equity");
+  if (!curve.length) { svg.innerHTML = `<text x="400" y="95" fill="#8a93a3" font-size="14" text-anchor="middle">Abhi koi closed trade nahi</text>`; return; }
+  const pts = [{ equity: 0 }, ...curve], W = 800, H = 180, pad = 12;
+  const ys = pts.map(p => p.equity), min = Math.min(0, ...ys), max = Math.max(0, ...ys), span = max - min || 1;
+  const x = i => pad + i * (W - 2 * pad) / (pts.length - 1), y = v => H - pad - (v - min) * (H - 2 * pad) / span;
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
+  const last = ys[ys.length - 1], color = last >= 0 ? "#22c55e" : "#ef4444";
+  svg.innerHTML = `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#2a2f3a" stroke-dasharray="4 4"/>
+    <path d="${path}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.equity)}" r="3" fill="${color}"><title>${fmtPnl(p.equity)}</title></circle>`).join("")}`;
+}
+
+async function loadHistory() {
+  let st, h;
+  try { [st, h] = await Promise.all([api("/api/stats"), api("/api/history")]); } catch (e) { return; }
+  const ps = st.plans_by_status;
+  $("tiles").innerHTML =
+    tile("Total PnL", fmtPnl(st.total_pnl), `${st.closed_trades} closed trades`, cls(st.total_pnl)) +
+    tile("Win rate", st.win_rate == null ? "–" : st.win_rate + "%", `${st.wins} target · ${st.losses} SL`) +
+    tile("Avg win / loss", `${fmtPnl(st.avg_win)} / ${fmtPnl(st.avg_loss)}`, "per trade") +
+    tile("Max drawdown", fmt(st.max_drawdown?.toFixed(4)), "peak se sabse bada gir", st.max_drawdown > 0 ? "neg" : "") +
+    tile("Plans", Object.values(ps).reduce((a, b) => a + b, 0), Object.entries(ps).map(([k, v]) => `${k} ${v}`).join(" · "));
+  drawEquity(st.equity_curve);
+  $("daily").innerHTML = st.daily_pnl.length ? st.daily_pnl.slice().reverse().map(d => `<tr><td>${d.day}</td><td class="num ${cls(d.pnl)}">${fmtPnl(d.pnl)}</td></tr>`).join("") : `<tr><td colspan="2" class="empty">–</td></tr>`;
+  $("bysym").innerHTML = st.by_symbol.length ? st.by_symbol.map(s => `<tr><td>${esc(s.symbol)}</td><td>${s.trades}</td><td>${s.trades ? Math.round(100 * s.wins / s.trades) : 0}%</td><td class="num ${cls(s.pnl)}">${fmtPnl(s.pnl)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">–</td></tr>`;
+  $("history").innerHTML = h.length ? h.map(t => `<tr><td>#${t.plan_id}</td><td>${t.trade_no}</td><td>${esc(t.symbol)}</td>
+    <td class="${t.side === "BUY" ? "pos" : "neg"}">${t.side}</td><td class="num">${fmt(t.entry_fill)}</td><td class="num">${fmt(t.exit_fill)}</td>
+    <td class="st ${t.outcome}">${t.outcome}</td><td class="num ${cls(t.pnl)}">${fmtPnl(t.pnl)}</td><td>${time(t.entry_time)}</td><td>${time(t.exit_time)}</td></tr>`).join("")
+    : `<tr><td colspan="10" class="empty">Abhi koi trade nahi</td></tr>`;
+}
+
+// ---------- settings ----------
+const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "order_path", "balance_path", "key_header", "sign_header", "ts_header", "sign_mode", "leverage", "telegram_token", "telegram_chat_id"];
+const SECRET = { api_secret: "has_credentials", telegram_token: "has_telegram" };
+function fillCfg(c) {
+  CFG.forEach(k => {
+    if (SECRET[k]) { $("c_" + k).value = ""; $("c_" + k).placeholder = c[SECRET[k]] ? "saved ✓ (badalna ho to naya daalo)" : ""; }
+    else $("c_" + k).value = c[k] ?? "";
+  });
+  $("tgState").innerHTML = c.has_telegram ? '<span class="dot ok"></span>Configured' : '<span class="dot"></span>Off';
+}
+async function loadCfg() { try { fillCfg(await api("/api/broker/config")); } catch (e) {} }
+async function saveCfg() { const body = {}; CFG.forEach(k => body[k] = $("c_" + k).value); const c = await api("/api/broker/config", body); fillCfg(c); return c; }
+
+$("saveBtn").onclick = async () => { try { await saveCfg(); show("connOut", "Saved ✓"); } catch (e) { show("connOut", "❌ " + e.message); } };
+$("testBtn").onclick = async () => {
+  show("connOut", "Testing… (koi order nahi lagega)");
+  try {
+    await saveCfg();
+    const r = await api("/api/broker/test?symbol=" + encodeURIComponent($("symbol").value.trim().toUpperCase()), {});
+    show("connOut", `Price API: ${r.public_ok ? "✅ OK, LTP " + r.ltp : "❌ " + r.public_error}\nAccount API (key/secret): ${r.private_ok ? "✅ OK" : "❌ " + r.private_error}${r.balance_sample ? "\n\nBalance: " + r.balance_sample : ""}`);
+  } catch (e) { show("connOut", "❌ " + e.message); }
+};
+$("liveBtn").onclick = async () => {
+  if (!confirm("LIVE mode: ab Shark Exchange par ASLI orders lagenge. Pakka?")) return;
+  try { await saveCfg(); await api("/api/broker/mode", { mode: "shark" }); show("connOut", "✅ LIVE: Shark Exchange connected"); refresh(); }
+  catch (e) { show("connOut", "❌ " + e.message); }
+};
+$("paperBtn").onclick = async () => {
+  try { await api("/api/broker/mode", { mode: "paper" }); show("connOut", "Paper mode ON"); refresh(); } catch (e) { show("connOut", "❌ " + e.message); }
+};
+$("tgSave").onclick = async () => { try { await saveCfg(); show("tgOut", "Saved ✓"); } catch (e) { show("tgOut", "❌ " + e.message); } };
+$("tgTest").onclick = async () => {
+  try { await saveCfg(); await api("/api/telegram/test", {}); show("tgOut", "✅ Message bheja, Telegram check karo"); } catch (e) { show("tgOut", "❌ " + e.message); }
+};
+
+refresh(); loadCfg();
+setInterval(() => { refresh(); if (tab === "history") loadHistory(); }, 2000);

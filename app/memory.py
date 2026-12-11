@@ -21,10 +21,11 @@ CREATE TABLE IF NOT EXISTS plans (
     target REAL NOT NULL,
     quantity REAL NOT NULL,
     max_trades INTEGER NOT NULL DEFAULT 3,
-    status TEXT NOT NULL,              -- ARMED | IN_TRADE | CLOSED | CANCELLED
+    status TEXT NOT NULL,              -- ARMED | IN_TRADE | CLOSED | CANCELLED | EXPIRED
     trigger_dir TEXT,                  -- UP (ltp >= entry) | DOWN (ltp <= entry)
     trades_done INTEGER NOT NULL DEFAULT 0,
     close_reason TEXT,
+    expires_at REAL,                   -- entry is time tak trigger na ho to plan EXPIRED
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -62,6 +63,9 @@ class BrainMemory:
         self._lock = threading.RLock()
         with self._lock:
             self._db.executescript(SCHEMA)
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(plans)")}
+            if "expires_at" not in cols:  # purane database ke liye migration
+                self._db.execute("ALTER TABLE plans ADD COLUMN expires_at REAL")
             self._db.commit()
 
     # ---------- low level ----------
@@ -95,13 +99,14 @@ class BrainMemory:
                          (plan_id, limit))
 
     # ---------- plans ----------
-    def create_plan(self, symbol, side, entry, stoploss, target, quantity, max_trades) -> int:
+    def create_plan(self, symbol, side, entry, stoploss, target, quantity, max_trades,
+                    expires_at: Optional[float] = None) -> int:
         now = time.time()
         cur = self._exec(
             """INSERT INTO plans (symbol, side, entry, stoploss, target, quantity, max_trades,
-                                  status, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?, 'ARMED', ?, ?)""",
-            (symbol, side, entry, stoploss, target, quantity, max_trades, now, now),
+                                  status, expires_at, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?, 'ARMED', ?, ?, ?)""",
+            (symbol, side, entry, stoploss, target, quantity, max_trades, expires_at, now, now),
         )
         return cur.lastrowid
 
@@ -144,3 +149,46 @@ class BrainMemory:
         r = self._one("SELECT COUNT(*) AS c FROM trades WHERE plan_id=? AND outcome='STOPLOSS'",
                       (plan_id,))
         return r["c"] if r else 0
+
+    # ---------- analytics ----------
+    def stats(self) -> dict:
+        rows = self._all("""SELECT t.*, p.symbol, p.side FROM trades t JOIN plans p ON p.id = t.plan_id
+                            WHERE t.outcome IN ('TARGET','STOPLOSS','CANCELLED') ORDER BY t.exit_time""")
+        wins = [r for r in rows if r["outcome"] == "TARGET"]
+        losses = [r for r in rows if r["outcome"] == "STOPLOSS"]
+        total = sum(r["pnl"] or 0 for r in rows)
+        daily: dict[str, float] = {}
+        by_symbol: dict[str, dict] = {}
+        equity, peak, max_dd, curve = 0.0, 0.0, 0.0, []
+        for r in rows:
+            day = time.strftime("%Y-%m-%d", time.localtime(r["exit_time"] or 0))
+            daily[day] = daily.get(day, 0.0) + (r["pnl"] or 0)
+            s = by_symbol.setdefault(r["symbol"], {"trades": 0, "wins": 0, "pnl": 0.0})
+            s["trades"] += 1
+            s["wins"] += r["outcome"] == "TARGET"
+            s["pnl"] += r["pnl"] or 0
+            equity += r["pnl"] or 0
+            peak = max(peak, equity)
+            max_dd = max(max_dd, peak - equity)
+            curve.append({"t": r["exit_time"], "equity": equity})
+        plans = self._all("SELECT status, COUNT(*) c FROM plans GROUP BY status")
+        decided = len(wins) + len(losses)
+        return {
+            "closed_trades": len(rows),
+            "wins": len(wins),
+            "losses": len(losses),
+            "win_rate": round(100 * len(wins) / decided, 1) if decided else None,
+            "total_pnl": total,
+            "avg_win": sum(r["pnl"] for r in wins) / len(wins) if wins else None,
+            "avg_loss": sum(r["pnl"] for r in losses) / len(losses) if losses else None,
+            "max_drawdown": max_dd,
+            "daily_pnl": [{"day": d, "pnl": v} for d, v in sorted(daily.items())],
+            "by_symbol": [{"symbol": k, **v} for k, v in sorted(by_symbol.items())],
+            "equity_curve": curve,
+            "plans_by_status": {r["status"]: r["c"] for r in plans},
+        }
+
+    def history(self, limit: int = 200) -> list[dict]:
+        return self._all("""SELECT t.*, p.symbol, p.side, p.entry AS plan_entry, p.stoploss, p.target
+                            FROM trades t JOIN plans p ON p.id = t.plan_id
+                            ORDER BY t.id DESC LIMIT ?""", (limit,))

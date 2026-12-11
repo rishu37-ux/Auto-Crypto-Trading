@@ -4,139 +4,76 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agentic Crypto Dashboard</title>
-<style>
-  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e6e8ec; --muted:#8a93a3;
-          --green:#22c55e; --red:#ef4444; --blue:#3b82f6; --amber:#f59e0b; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line); }
-  header h1 { font-size:18px; margin:0; }
-  .pill { padding:2px 10px; border-radius:99px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
-  main { display:grid; grid-template-columns: 340px 1fr; gap:16px; padding:16px 20px; }
-  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
-  .card h2 { font-size:14px; margin:0 0 12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
-  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
-  input, select { width:100%; padding:9px 10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; color:var(--text); font-size:14px; }
-  .sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px; }
-  .sides button { padding:10px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--text); cursor:pointer; font-weight:600; }
-  .sides button.on.buy { background:var(--green); border-color:var(--green); color:#000; }
-  .sides button.on.sell { background:var(--red); border-color:var(--red); color:#fff; }
-  .go { width:100%; margin-top:16px; padding:11px; border:0; border-radius:6px; background:var(--blue); color:#fff; font-weight:600; cursor:pointer; }
-  .err { color:var(--red); font-size:12px; margin-top:8px; min-height:16px; }
-  .rules { font-size:12px; color:var(--muted); margin-top:14px; padding-left:16px; }
-  .stack { display:grid; gap:16px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { color:var(--muted); font-weight:500; font-size:12px; }
-  .num { font-variant-numeric: tabular-nums; }
-  .st { font-weight:600; font-size:12px; }
-  .ARMED { color:var(--amber); } .IN_TRADE { color:var(--blue); } .CLOSED { color:var(--muted); } .CANCELLED { color:var(--muted); }
-  .TARGET, .pos { color:var(--green); } .STOPLOSS, .neg { color:var(--red); } .OPEN { color:var(--blue); }
-  .dots span { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:4px; background:var(--line); }
-  .dots .TARGET { background:var(--green); } .dots .STOPLOSS { background:var(--red); } .dots .OPEN { background:var(--blue); }
-  .log { max-height:420px; overflow:auto; font-size:12.5px; }
-  .log div { padding:6px 0; border-bottom:1px solid var(--line); }
-  .log .agent { color:var(--blue); font-weight:600; }
-  .log .t { color:var(--muted); margin-right:6px; }
-  .small-btn { padding:4px 10px; border-radius:5px; border:1px solid var(--red); background:none; color:var(--red); cursor:pointer; font-size:12px; }
-  .paper { display:flex; gap:8px; margin-top:8px; } .paper input { flex:1; } .paper button { padding:0 14px; border-radius:6px; border:0; background:var(--amber); font-weight:600; cursor:pointer; }
-  .muted { color:var(--muted); }
-  .conn-head { display:flex; justify-content:space-between; align-items:center; }
-  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--muted); }
-  .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
-  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
-  .btns button { padding:9px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--text); cursor:pointer; font-weight:600; }
-  .btns .live { background:var(--green); color:#000; border-color:var(--green); }
-  .btns .pp { background:var(--amber); color:#000; border-color:var(--amber); }
-  details summary { cursor:pointer; color:var(--muted); font-size:12px; margin-top:12px; }
-  pre.out { white-space:pre-wrap; word-break:break-all; font-size:11.5px; background:var(--bg); padding:8px; border-radius:6px; max-height:160px; overflow:auto; margin:10px 0 0; }
-</style>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
   <h1>🧠 Agentic Crypto Dashboard</h1>
-  <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltp">LTP: …</span></div>
+  <nav>
+    <button data-tab="trade" class="on">Trade</button>
+    <button data-tab="history">History &amp; Stats</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <div><span class="pill" id="broker">broker: …</span> <span class="pill" id="ltpPill">LTP: –</span></div>
 </header>
 
-<main>
+<!-- ================= TRADE ================= -->
+<main class="tab grid2 on" id="tab-trade">
   <section class="stack">
     <div class="card">
       <h2>1) Inputs</h2>
       <label>SYMBOL</label>
-      <input id="symbol" value="BTCUSDT">
+      <div class="inline">
+        <input id="symbol" list="symbolList" value="BTCUSDT" autocomplete="off">
+        <button class="btn" id="ltpBtn" title="Is symbol ka abhi ka price">LTP</button>
+      </div>
+      <datalist id="symbolList"></datalist>
+      <div class="hint" id="ltpHint">List se chuno ya koi bhi symbol type karo</div>
+
       <label>BUY / SELL</label>
       <div class="sides">
         <button type="button" class="buy on" data-side="BUY">BUY</button>
         <button type="button" class="sell" data-side="SELL">SELL</button>
       </div>
-      <label>ENTRY</label><input id="entry" type="number" step="any">
-      <label>STOPLOSS</label><input id="stoploss" type="number" step="any">
-      <label>TARGET</label><input id="target" type="number" step="any">
-      <label>QUANTITY</label><input id="quantity" type="number" step="any" value="0.001">
-      <label>MAX TRADES</label>
-      <select id="max_trades"><option>3</option><option>2</option><option>1</option></select>
-      <button class="go" id="go">Arm order 🚀</button>
+      <div class="row3">
+        <div><label>ENTRY</label><input id="entry" type="number" step="any"></div>
+        <div><label>STOPLOSS</label><input id="stoploss" type="number" step="any"></div>
+        <div><label>TARGET</label><input id="target" type="number" step="any"></div>
+      </div>
+      <div class="row2">
+        <div><label>RISK PER TRADE (USDT)</label><input id="risk" type="number" step="any" placeholder="optional"></div>
+        <div><label>QUANTITY</label><input id="quantity" type="number" step="any" value="0.001"></div>
+      </div>
+      <div class="row2">
+        <div><label>MAX TRADES</label><select id="max_trades"><option>3</option><option>2</option><option>1</option></select></div>
+        <div><label>VALID FOR (entry)</label>
+          <select id="valid_hours"><option value="">No limit</option><option value="4">4 ghante</option><option value="8">8 ghante</option><option value="12">12 ghante</option><option value="24" selected>24 ghante</option></select></div>
+      </div>
+      <div class="preview" id="preview">Entry / SL / Target bharo…</div>
+      <button class="btn primary" id="go">Arm order 🚀</button>
       <div class="err" id="err"></div>
       <ul class="rules">
         <li>Trade #1 TARGET → system band</li>
         <li>Trade #1 SL → order repeat; #2 TARGET → band</li>
         <li>#1 &amp; #2 dono SL → 3rd trade; uske baad band</li>
-        <li>Max 3 trades. Kisi bhi trade me TARGET → band</li>
+        <li>Valid time me entry trigger na ho → plan EXPIRED</li>
       </ul>
     </div>
 
     <div class="card" id="paperCard" hidden>
       <h2>Paper mode: price simulate</h2>
-      <div class="muted" style="font-size:12px">Test ke liye price set karo aur dekho entry/SL/TP aur repeat kaise chalta hai.</div>
-      <div class="paper"><input id="simPrice" type="number" step="any" placeholder="e.g. 100500"><button id="simBtn">Set</button></div>
-    </div>
-
-    <div class="card">
-      <div class="conn-head"><h2 style="margin:0">Shark Exchange connection</h2>
-        <span id="connState" class="muted" style="font-size:12px"><span class="dot"></span>…</span></div>
-      <label>API KEY</label><input id="c_api_key" autocomplete="off" placeholder="Shark > Profile > API Management">
-      <label>API SECRET</label><input id="c_api_secret" type="password" autocomplete="new-password" placeholder="khaali chhodo = purana secret rahega">
-      <div class="row2">
-        <div><label>MARKET</label><select id="c_market"><option value="futures">Futures</option><option value="spot">Spot</option></select></div>
-        <div><label>LEVERAGE (futures)</label><input id="c_leverage" type="number" min="1" value="1"></div>
-      </div>
-      <details>
-        <summary>Advanced API settings (Shark API docs se milao)</summary>
-        <label>BASE URL</label><input id="c_base_url">
-        <label>TICKER PATH</label><input id="c_ticker_path">
-        <label>ORDER PATH</label><input id="c_order_path">
-        <label>BALANCE PATH</label><input id="c_balance_path">
-        <div class="row2">
-          <div><label>KEY HEADER</label><input id="c_key_header"></div>
-          <div><label>SIGNATURE HEADER</label><input id="c_sign_header"></div>
-        </div>
-        <label>TIMESTAMP HEADER (khaali = nahi bhejna)</label><input id="c_ts_header">
-        <label>SIGNING</label>
-        <select id="c_sign_mode">
-          <option value="body">HMAC-SHA256(secret, body)</option>
-          <option value="ts_body">HMAC-SHA256(secret, timestamp + body)</option>
-          <option value="ts_method_path_body">HMAC-SHA256(secret, timestamp + METHOD + path + body)</option>
-        </select>
-      </details>
-      <div class="btns">
-        <button id="saveBtn">💾 Save</button>
-        <button id="testBtn">🔌 Test connection</button>
-        <button id="liveBtn" class="live">Go LIVE (Shark)</button>
-        <button id="paperBtn" class="pp">Paper mode</button>
-      </div>
-      <pre class="out" id="connOut" hidden></pre>
+      <div class="hint">Test ke liye price set karo aur dekho entry/SL/TP aur repeat kaise chalta hai.</div>
+      <div class="inline" style="margin-top:8px"><input id="simPrice" type="number" step="any" placeholder="e.g. 100500"><button class="btn amber" id="simBtn">Set</button></div>
     </div>
   </section>
 
   <section class="stack">
     <div class="card">
-      <h2>Plans</h2>
-      <table>
+      <div class="card-head"><h2>Plans</h2><button class="btn danger" id="stopAll">⛔ STOP ALL</button></div>
+      <div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Symbol</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Qty</th><th>Trades</th><th>Status</th><th>PnL</th><th></th></tr></thead>
-        <tbody id="plans"><tr><td colspan="11" class="muted">Koi plan nahi</td></tr></tbody>
-      </table>
+        <tbody id="plans"></tbody>
+      </table></div>
     </div>
     <div class="card">
       <h2>Brain log (main memory)</h2>
@@ -145,98 +82,81 @@
   </section>
 </main>
 
-<script>
-let side = "BUY";
-const $ = id => document.getElementById(id);
-document.querySelectorAll(".sides button").forEach(b => b.onclick = () => {
-  side = b.dataset.side;
-  document.querySelectorAll(".sides button").forEach(x => x.classList.toggle("on", x === b));
-});
+<!-- ================= HISTORY ================= -->
+<main class="tab grid1" id="tab-history">
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <h2>Equity curve (cumulative PnL)</h2>
+    <svg class="chart" id="equity" viewBox="0 0 800 180" preserveAspectRatio="none"></svg>
+  </div>
+  <div class="settings" style="padding:0; display:grid">
+    <div class="card"><h2>Daily PnL</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>PnL</th></tr></thead><tbody id="daily"></tbody></table></div></div>
+    <div class="card"><h2>By symbol</h2><div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Trades</th><th>Win %</th><th>PnL</th></tr></thead><tbody id="bysym"></tbody></table></div></div>
+  </div>
+  <div class="card">
+    <h2>All trades</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Plan</th><th>Trade</th><th>Symbol</th><th>Side</th><th>Entry fill</th><th>Exit fill</th><th>Outcome</th><th>PnL</th><th>Entry time</th><th>Exit time</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table></div>
+  </div>
+</main>
 
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) } : {});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail || j));
-  return j;
-}
+<!-- ================= SETTINGS ================= -->
+<main class="tab settings" id="tab-settings">
+  <div class="card">
+    <div class="card-head"><h2>Shark Exchange connection</h2><span id="connState" class="muted" style="font-size:12px"></span></div>
+    <label>API KEY</label><input id="c_api_key" autocomplete="off" placeholder="Shark > Profile > API Management">
+    <label>API SECRET</label><input id="c_api_secret" type="password" autocomplete="new-password">
+    <div class="row2">
+      <div><label>MARKET</label><select id="c_market"><option value="futures">Futures</option><option value="spot">Spot</option></select></div>
+      <div><label>LEVERAGE (futures)</label><input id="c_leverage" type="number" min="1" value="1"></div>
+    </div>
+    <details>
+      <summary>Advanced API settings (Shark API docs se milao)</summary>
+      <label>BASE URL</label><input id="c_base_url">
+      <label>TICKER PATH</label><input id="c_ticker_path">
+      <label>ORDER PATH</label><input id="c_order_path">
+      <label>BALANCE PATH</label><input id="c_balance_path">
+      <div class="row2">
+        <div><label>KEY HEADER</label><input id="c_key_header"></div>
+        <div><label>SIGNATURE HEADER</label><input id="c_sign_header"></div>
+      </div>
+      <label>TIMESTAMP HEADER (khaali = nahi bhejna)</label><input id="c_ts_header">
+      <label>SIGNING</label>
+      <select id="c_sign_mode">
+        <option value="body">HMAC-SHA256(secret, body)</option>
+        <option value="ts_body">HMAC-SHA256(secret, timestamp + body)</option>
+        <option value="ts_method_path_body">HMAC-SHA256(secret, timestamp + METHOD + path + body)</option>
+      </select>
+    </details>
+    <div class="btns">
+      <button class="btn" id="saveBtn">💾 Save</button>
+      <button class="btn" id="testBtn">🔌 Test connection</button>
+      <button class="btn green" id="liveBtn">Go LIVE (Shark)</button>
+      <button class="btn amber" id="paperBtn">Paper mode</button>
+    </div>
+    <pre class="out" id="connOut" hidden></pre>
+  </div>
 
-$("go").onclick = async () => {
-  $("err").textContent = "";
-  const body = { symbol: $("symbol").value, side,
-    entry: +$("entry").value, stoploss: +$("stoploss").value, target: +$("target").value,
-    quantity: +$("quantity").value, max_trades: +$("max_trades").value };
-  if (!confirm(`${side} ${body.symbol}\nEntry ${body.entry}  SL ${body.stoploss}  TP ${body.target}\nQty ${body.quantity}, max ${body.max_trades} trades\n\nArm karein?`)) return;
-  try { await api("/api/plans", body); refresh(); } catch (e) { $("err").textContent = e.message; }
-};
+  <div class="card">
+    <div class="card-head"><h2>Telegram alerts</h2><span id="tgState" class="muted" style="font-size:12px"></span></div>
+    <ol class="steps">
+      <li>Telegram me <b>@BotFather</b> → <code>/newbot</code> → bot token copy karo.</li>
+      <li>Apne naye bot ko ek message bhejo (Start dabao).</li>
+      <li><b>@userinfobot</b> se apna chat id lo.</li>
+    </ol>
+    <label>BOT TOKEN</label><input id="c_telegram_token" type="password" autocomplete="new-password">
+    <label>CHAT ID</label><input id="c_telegram_chat_id" autocomplete="off">
+    <div class="btns">
+      <button class="btn" id="tgSave">💾 Save</button>
+      <button class="btn" id="tgTest">📨 Test message</button>
+    </div>
+    <div class="hint">Alerts: plan armed, entry, stoploss, target, repeat, system band, expiry, cancel aur errors.</div>
+    <pre class="out" id="tgOut" hidden></pre>
+  </div>
+</main>
 
-$("simBtn").onclick = async () => {
-  try { await api("/api/paper/price", { symbol: $("symbol").value, price: +$("simPrice").value }); refresh(); }
-  catch (e) { alert(e.message); }
-};
-
-async function cancelPlan(id) {
-  if (!confirm(`Plan #${id} cancel karein? Open position ho to market pe square-off hogi.`)) return;
-  try { await api(`/api/plans/${id}/cancel`, {}); refresh(); } catch (e) { alert(e.message); }
-}
-
-const fmt = n => n == null ? "–" : (+n).toLocaleString("en-IN", { maximumFractionDigits: 6 });
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-async function refresh() {
-  let s;
-  try { s = await api("/api/state"); } catch (e) { return; }
-  $("broker").textContent = "broker: " + s.broker;
-  $("connState").innerHTML = s.broker === "shark" ? '<span class="dot ok"></span>LIVE' : '<span class="dot"></span>Paper mode';
-  $("paperCard").hidden = s.broker !== "paper";
-  const l = Object.entries(s.ltp);
-  $("ltp").textContent = l.length ? l.map(([k, v]) => `${k}: ${fmt(v)}`).join("  ") : "LTP: –";
-
-  $("plans").innerHTML = s.plans.length ? s.plans.map(p => {
-    const pnl = p.trades.reduce((a, t) => a + (t.pnl || 0), 0);
-    const dots = Array.from({ length: p.max_trades }, (_, i) => `<span class="${p.trades[i]?.outcome || ""}" title="${p.trades[i]?.outcome || "pending"}"></span>`).join("");
-    const active = p.status === "ARMED" || p.status === "IN_TRADE";
-    return `<tr title="${esc(p.close_reason)}">
-      <td>${p.id}</td><td>${esc(p.symbol)}</td><td class="${p.side === "BUY" ? "pos" : "neg"}">${p.side}</td>
-      <td class="num">${fmt(p.entry)}</td><td class="num">${fmt(p.stoploss)}</td><td class="num">${fmt(p.target)}</td>
-      <td class="num">${fmt(p.quantity)}</td><td class="dots">${dots}</td>
-      <td class="st ${p.status}">${p.status}</td>
-      <td class="num ${pnl > 0 ? "pos" : pnl < 0 ? "neg" : ""}">${p.trades.length ? fmt(pnl.toFixed(4)) : "–"}</td>
-      <td>${active ? `<button class="small-btn" onclick="cancelPlan(${p.id})">Cancel</button>` : ""}</td></tr>`;
-  }).join("") : `<tr><td colspan="11" class="muted">Koi plan nahi</td></tr>`;
-
-  $("log").innerHTML = s.brain_log.map(b => `<div>
-    <span class="t">${new Date(b.ts * 1000).toLocaleTimeString()}</span>
-    <span class="agent">${esc(b.agent)}</span>${b.plan_id ? ` <span class="muted">plan #${b.plan_id}</span>` : ""}<br>
-    <span class="muted">${esc(b.thought)}</span> → ${esc(b.decision)}</div>`).join("");
-}
-
-const CFG = ["api_key","api_secret","base_url","market","ticker_path","order_path","balance_path","key_header","sign_header","ts_header","sign_mode","leverage"];
-function showOut(obj) { $("connOut").hidden = false; $("connOut").textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2); }
-function fillCfg(c) {
-  CFG.forEach(k => { if (k === "api_secret") { $("c_api_secret").value = ""; $("c_api_secret").placeholder = c.has_credentials ? "saved ✓ (badalna ho to naya daalo)" : "API secret"; } else $("c_" + k).value = c[k] ?? ""; });
-}
-async function loadCfg() { try { fillCfg(await api("/api/broker/config")); } catch (e) {} }
-async function saveCfg() {
-  const body = {}; CFG.forEach(k => body[k] = $("c_" + k).value);
-  const c = await api("/api/broker/config", body); fillCfg(c); return c;
-}
-$("saveBtn").onclick = async () => { try { await saveCfg(); showOut("Saved ✓"); } catch (e) { showOut("❌ " + e.message); } };
-$("testBtn").onclick = async () => {
-  showOut("Testing… (koi order nahi lagega)");
-  try { await saveCfg(); const r = await api("/api/broker/test?symbol=" + encodeURIComponent($("symbol").value), {});
-    showOut(`Price API: ${r.public_ok ? "✅ OK, LTP " + r.ltp : "❌ " + r.public_error}\nAccount API (key/secret): ${r.private_ok ? "✅ OK" : "❌ " + r.private_error}${r.balance_sample ? "\n\nBalance: " + r.balance_sample : ""}`);
-  } catch (e) { showOut("❌ " + e.message); }
-};
-$("liveBtn").onclick = async () => {
-  if (!confirm("LIVE mode: ab Shark Exchange par ASLI orders lagenge. Pakka?")) return;
-  try { await saveCfg(); await api("/api/broker/mode", { mode: "shark" }); showOut("✅ LIVE: Shark Exchange connected"); refresh(); }
-  catch (e) { showOut("❌ " + e.message); }
-};
-$("paperBtn").onclick = async () => {
-  try { await api("/api/broker/mode", { mode: "paper" }); showOut("Paper mode ON"); refresh(); } catch (e) { showOut("❌ " + e.message); }
-};
-loadCfg();
-refresh(); setInterval(refresh, 2000);
-</script>
+<script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,10 @@
+# VPS par ek command:  docker compose up -d --build
+services:
+  bot:
+    build: .
+    restart: always            # crash / reboot par khud restart
+    env_file: .env
+    volumes:
+      - ./data:/app/data       # brain memory + settings container ke bahar safe
+    ports:
+      - "127.0.0.1:8000:8000"  # sirf VPS ke andar; dashboard SSH tunnel se kholo

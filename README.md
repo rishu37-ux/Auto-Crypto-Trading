@@ -4,6 +4,16 @@ Subah 5:30 par daily candle dekh ke aap sirf **SYMBOL, BUY/SELL, ENTRY, STOPLOSS
 Baaki sab agents (brains) 24x7 sambhalte hain: entry trigger par order, SL/TP par exit,
 aur **stoploss hit hone par order repeat** (max 3 trades).
 
+## Features
+- **Trade tab:** symbol dropdown (27 popular USDT pairs + koi bhi custom symbol), LTP button, BUY/SELL,
+  Entry/SL/Target, **risk calculator** (risk USDT daalo → quantity khud), live R:R aur worst-case loss,
+  **entry validity** (4/8/12/24h, warna plan EXPIRED), **STOP ALL kill switch**, brain log.
+- **History & Stats tab:** total PnL, win rate, avg win/loss, max drawdown, equity curve, daily PnL,
+  symbol-wise performance, saare trades ki list.
+- **Settings tab:** Shark Exchange connection (test + Go LIVE) aur **Telegram alerts**
+  (armed, entry, SL, target, repeat, band, expiry, cancel, errors).
+- Ek saath kai symbols ke plans chal sakte hain (jaise BTC aur ETH dono).
+
 ## Repeat rules
 | Situation | Kya hoga |
 |---|---|
@@ -64,6 +74,12 @@ Poori step-by-step guide (Windows test, VPS deploy, Shark connect): **[docs/Setu
 Settings `data/broker_config.json` me save hoti hain (sirf owner padh sakta hai); secret dashboard par kabhi wapas nahi dikhta.
 Pehle bahut chhoti quantity se test karo.
 
+## Docker se deploy (VPS par ek command)
+```bash
+cp .env.example .env && docker compose up -d --build
+```
+Data `./data` folder me safe rehta hai; dashboard sirf `127.0.0.1:8000` par (SSH tunnel se kholo).
+
 ## 24x7
 Laptop band hua to bot band. Isliye ek chhota VPS (AWS/DigitalOcean etc.) lo aur
 `deploy/crypto-bot.service` se systemd service banao – crash/reboot par auto restart.
@@ -72,3 +88,13 @@ Laptop band hua to bot band. Isliye ek chhota VPS (AWS/DigitalOcean etc.) lo aur
 - SL/TP engine LTP dekh ke **market order** se exit karta hai, to fast market me thoda slippage ho sakta hai.
 - Engine har `POLL_SECONDS` me price check karta hai; bahut tez wick (2 sec ke andar) miss ho sakti hai.
 - Ye trading advice nahi hai; risk aapka hai.
+
+## Aage kya jod sakte hain (roadmap)
+- Broker-side SL/TP (bracket order) taki bot band ho tab bhi exchange par protection rahe
+- Partial booking (50% TP1 par, baaki TP2) aur trailing stoploss / breakeven
+- Daily max-loss limit, ek din me max plans
+- Candle data se auto suggestion (pichhle din ka high/low, ATR based SL) - final decision aapka
+- Price ke liye WebSocket (2 sec polling ki jagah real-time)
+- Login (username+password, 2FA), multi-user
+- Mobile app / PWA, Telegram commands se plan arm/cancel
+- Backtest: pichhle data par is strategy ka result

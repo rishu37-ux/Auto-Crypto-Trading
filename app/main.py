@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,8 @@ from .brokers.paper import PaperBroker
 from .brokers.shark import SharkBroker
 from .engine import Engine
 from .memory import BrainMemory
+from .notifier import Notifier
+from .symbols import POPULAR_SYMBOLS
 
 
 def _load_env(path=".env"):
@@ -46,7 +49,8 @@ def _initial_broker():
     return paper
 
 
-engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")))
+notifier = Notifier(config.values)
+engine = Engine(memory, _initial_broker(), float(os.getenv("POLL_SECONDS", "2")), notifier)
 
 
 @asynccontextmanager
@@ -57,6 +61,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Agentic Crypto Dashboard", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 security = HTTPBasic()
 
 
@@ -74,6 +79,7 @@ class PlanIn(BaseModel):
     target: float
     quantity: float = Field(gt=0)
     max_trades: int = 3
+    valid_hours: float | None = None  # entry itne ghante me trigger na ho to plan EXPIRED
 
 
 class PriceIn(BaseModel):
@@ -99,6 +105,8 @@ class ConfigIn(BaseModel):
     ts_header: str | None = None
     sign_mode: str | None = None
     leverage: str | None = None
+    telegram_token: str | None = None
+    telegram_chat_id: str | None = None
 
 
 class ModeIn(BaseModel):
@@ -172,9 +180,11 @@ def state():
 async def create_plan(p: PlanIn):
     try:
         return await engine.create_plan(p.symbol, p.side, p.entry, p.stoploss, p.target,
-                                        p.quantity, p.max_trades)
+                                        p.quantity, p.max_trades, p.valid_hours)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    except Exception as e:  # e.g. symbol ka price broker se nahi mila
+        raise HTTPException(400, f"Plan arm nahi hua: {e}")
 
 
 @app.post("/api/plans/{plan_id}/cancel", dependencies=[Depends(auth)])
@@ -191,4 +201,44 @@ async def set_paper_price(p: PriceIn):
         raise HTTPException(400, "Sirf paper mode me")
     paper.set_price(p.symbol, p.price)
     await engine.tick()
+    return {"ok": True}
+
+
+@app.post("/api/stop-all", dependencies=[Depends(auth)])
+async def stop_all():
+    n = await engine.stop_all()
+    return {"cancelled": n}
+
+
+@app.get("/api/symbols", dependencies=[Depends(auth)])
+def symbols():
+    return [{"symbol": s, "name": n} for s, n in POPULAR_SYMBOLS]
+
+
+@app.get("/api/ltp", dependencies=[Depends(auth)])
+async def ltp(symbol: str):
+    try:
+        return {"symbol": symbol.upper(), "ltp": await engine.broker.get_ltp(symbol.upper())}
+    except Exception as e:
+        raise HTTPException(400, f"Price nahi mila: {e}")
+
+
+@app.get("/api/stats", dependencies=[Depends(auth)])
+def stats():
+    return memory.stats()
+
+
+@app.get("/api/history", dependencies=[Depends(auth)])
+def history():
+    return memory.history()
+
+
+@app.post("/api/telegram/test", dependencies=[Depends(auth)])
+async def telegram_test():
+    if not notifier.enabled:
+        raise HTTPException(400, "Telegram token aur chat id pehle save karo")
+    try:
+        await notifier.send("✅ Agentic Crypto Dashboard: Telegram alerts connected", raise_errors=True)
+    except Exception as e:
+        raise HTTPException(400, str(e))
     return {"ok": True}

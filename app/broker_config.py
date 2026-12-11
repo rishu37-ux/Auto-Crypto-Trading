@@ -25,8 +25,11 @@ FIELDS = {
     # ts_method_path_body = HMAC(secret, timestamp + METHOD + path + body)
     "sign_mode": ("SHARK_SIGN_MODE", "body"),
     "leverage": ("SHARK_LEVERAGE", "1"),
+    # Telegram alerts (BotFather se token, chat id @userinfobot se)
+    "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
+    "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),
 }
-SECRET_FIELDS = ("api_key", "api_secret")
+SECRET_FIELDS = ("api_key", "api_secret", "telegram_token")
 SIGN_MODES = ("body", "ts_body", "ts_method_path_body")
 
 
@@ -69,4 +72,5 @@ class BrokerConfig:
             v = out.get(k, "")
             out[k] = (v[:4] + "•" * 8) if v else ""
         out["has_credentials"] = bool(self.values["api_key"] and self.values["api_secret"])
+        out["has_telegram"] = bool(self.values["telegram_token"] and self.values["telegram_chat_id"])
         return out
