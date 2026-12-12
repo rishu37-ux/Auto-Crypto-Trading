@@ -313,7 +313,7 @@ const CFG = ["api_key", "api_secret", "base_url", "market", "ticker_path", "orde
   "daily_max_loss", "max_plans_per_day", "ws_url", "ws_subscribe", "ws_symbol_key", "ws_price_key",
   "broker_sl_tp", "stop_order_type", "tp_order_type", "stop_price_field", "order_status_path", "cancel_path", "candles_path",
   "order_type_field", "side_case", "price_field", "market_order_type", "limit_order_type", "stop_limit_order_type",
-  "entry_order_type", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec", "limit_fallback", "max_slippage_pct",
+  "entry_order_type", "entry_offset_unit", "stop_trigger_offset", "stop_limit_offset", "reentry_gap_min", "usdt_inr_rate", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec", "limit_fallback", "max_slippage_pct",
   "learning_mode", "learn_min_samples", "learn_from",
   "client_id_field", "positions_path", "markets_path", "rate_limit_per_sec",
   "symbol_rules", "guard_wait_sec", "reconcile_min", "backup_keep", "heartbeat_url", "heartbeat_sec"];
@@ -460,3 +460,12 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 
 loadMe(); refresh(); loadCfg();
 setInterval(() => { refresh(); if (tab === "history") loadHistory(); }, 2000);
+
+// Points buffer ka live example
+function bufHint() {
+  const t = +$("c_stop_trigger_offset").value || 0, l = +$("c_stop_limit_offset").value || 0;
+  if ($("c_entry_offset_unit").value !== "pts") { $("bufExample").textContent = "% mode: trigger entry par, limit entry ± LIMIT BUFFER % (neeche)."; return; }
+  $("bufExample").textContent = `BUY entry 65000: stopPrice ${65000 + t}, limit ${65000 + l}. SELL entry 65000: stopPrice ${65000 - t}, limit ${65000 - l}. Trigger ke baad limit tak bharega.`;
+}
+["c_stop_trigger_offset", "c_stop_limit_offset", "c_entry_offset_unit"].forEach(id => $(id).addEventListener("input", bufHint));
+const _fillCfg = fillCfg; fillCfg = c => { _fillCfg(c); bufHint(); };

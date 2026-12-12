@@ -342,6 +342,11 @@ class ConfigIn(BaseModel):
     limit_wait_sec: str | None = None
     limit_fallback: str | None = None
     max_slippage_pct: str | None = None
+    entry_offset_unit: str | None = None
+    stop_trigger_offset: str | None = None
+    stop_limit_offset: str | None = None
+    usdt_inr_rate: str | None = None
+    reentry_gap_min: str | None = None
     tp_order_type: str | None = None
     stop_price_field: str | None = None
     order_status_path: str | None = None
@@ -685,7 +690,8 @@ def apply_tuning(a: ApplyIn):
 # ---------- ExecutionBrain: order types ka hisaab aur sifarish ----------
 @app.get("/api/execution", dependencies=[Depends(auth)])
 def execution_state():
-    keys = ("entry_order_type", "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec",
+    keys = ("entry_order_type", "entry_offset_unit", "stop_trigger_offset", "stop_limit_offset", "reentry_gap_min",
+            "sl_exit_type", "tp_exit_type", "limit_buffer_pct", "limit_wait_sec",
             "limit_fallback", "max_slippage_pct")
     return {"prefs": {k: config.get(k) for k in keys}, "stats": engine.execb.stats(),
             "advice": engine.execb.advise(), "recent": engine.execb.recent(15)}

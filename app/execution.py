@@ -8,6 +8,9 @@ Entry order types (Settings > Order types, ya har plan me alag):
     stop_market  entry order pehle se exchange par (breakout = stop, pullback = limit).
                  Bot band ho tab bhi trigger hota hai.
     stop_limit   jaise stop_market, par trigger ke baad limit: gap me miss ho sakta hai -> fallback.
+                 Points buffer (entry_offset_unit=pts): BUY stopPrice = entry + trigger pts,
+                 price (limit) = entry + limit pts; SELL ulta (entry - pts). INR pair par points
+                 USDT ke hisaab se maane jaate hain aur live implied rate (BTCINR / BTCUSDT) se badalte hain.
 Exit:
     SL  stop_market (sifarish: hamesha bharta hai) | stop_limit (gap me miss ho sakta hai; bot backup)
     TP  limit (target par pada rehta hai) | take_profit (trigger par market)
@@ -39,7 +42,8 @@ class ExecutionBrain:
     # Engine ko settings na di jayein to purana tareeka (market entry, take-profit exit)
     DEFAULTS = {"entry_order_type": "market", "sl_exit_type": "stop_market", "tp_exit_type": "take_profit",
                 "limit_buffer_pct": "0.1", "limit_wait_sec": "10", "limit_fallback": "market",
-                "max_slippage_pct": "0.5"}
+                "max_slippage_pct": "0.5", "entry_offset_unit": "pct", "stop_trigger_offset": "0",
+                "stop_limit_offset": "0", "usdt_inr_rate": "0"}
 
     def __init__(self, memory, settings: dict):
         self.m = memory
@@ -128,6 +132,7 @@ class ExecutionBrain:
             tips.append(f"Aapke data me sabse sasta entry: {best['label']} "
                         f"(slippage + miss ka nuksaan ≈ {cost:.2f}%).")
         if not tips:
-            tips.append("Abhi kaafi data nahi. Sifarish: entry 'auto' (limit, na bhare to market), "
+            tips.append("Abhi kaafi data nahi. Sifarish: entry 'stop_limit' points buffer ke saath (trigger +10, limit +30: "
+                        "exchange par pehle se, trigger ke baad limit tak bharta hai), "
                         "SL 'stop_market' (gap me bhi bharta hai), TP 'limit' (bot backup ke saath).")
         return {"tips": tips, "best_entry": best}

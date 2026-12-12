@@ -367,6 +367,18 @@ class Engine:
             if plan.get("expires_at") and time.time() > plan["expires_at"]:
                 await self._expire(plan)
                 return
+            left = self._cooldown_left(plan)
+            if left > 0:  # volatility thandi hone do: exchange par bhi abhi entry order nahi
+                key = f"cooldown_noted:{plan['id']}:{plan['trades_done']}"
+                if not self.m.kv_get(key):
+                    self.m.kv_set(key, 1)
+                    at = time.strftime("%H:%M", time.gmtime(time.time() + left + 5.5 * 3600))
+                    self.m.remember("CooldownBrain", f"Trade #{plan['trades_done'] + 1} ke liye ruko",
+                                    f"Pichhli entry se {self._num('reentry_gap_min'):g} min ka gap: agli entry {at} IST "
+                                    "ke baad (volatility thandi hone do)", plan["id"])
+                    await self._notify(f"⏸️ Plan #{plan['id']}: trade #{plan['trades_done'] + 1} ki entry {at} IST "
+                                       f"ke baad (entry-to-entry {self._num('reentry_gap_min'):g} min gap)")
+                return
             mode = self.execb.entry_type(plan)
             if mode in ("stop_market", "stop_limit") and not plan.get("exec_fallback"):
                 hit = ltp >= plan["entry"] if plan["trigger_dir"] == "UP" else ltp <= plan["entry"]
@@ -394,7 +406,7 @@ class Engine:
     async def _enter(self, plan: dict, ltp: float | None = None, mode: str = "market"):
         """Trigger ke baad entry. market = seedha; limit/auto = limit (entry + buffer), na bhare to fallback."""
         if mode in ("limit", "auto"):
-            lp = round(limit_price(plan["side"], plan["entry"], self.execb.num("limit_buffer_pct")), 10)
+            lp = await self._entry_limit(plan)
             try:
                 res = await self._order(plan, "entry", plan["side"], plan["quantity"], "LIMIT", price=lp,
                                         entry_kind="T:LIMIT")
@@ -414,6 +426,56 @@ class Engine:
         res = await self._order(plan, "entry", plan["side"], plan["quantity"], "MARKET", entry_kind="MARKET")
         return await self._open_entry(plan, res.avg_price, plan["quantity"], res.order_id, "MARKET", time.time())
 
+    # ---------- entry buffer (points / %) ----------
+    @staticmethod
+    def _beyond(side: str, price: float, off: float) -> float:
+        """BUY: price + off (upar), SELL: price - off (neeche)."""
+        return round(price + off if side == "BUY" else price - off, 10)
+
+    async def _inr_rate(self, symbol: str) -> float:
+        """INR pair ke liye USDT -> INR: live implied rate (BTCINR / BTCUSDT), na mile to settings wala."""
+        base = symbol[:-3]
+        try:
+            inr, usdt = await self._price(symbol), await self._price(base + "USDT")
+            if inr > 0 and usdt > 0:
+                rate = inr / usdt
+                self.m.kv_set("usdt_inr_implied", rate)
+                return rate
+        except Exception as e:
+            log.warning("implied rate failed: %s", e)
+        rate = self._num("usdt_inr_rate")
+        if rate <= 0:
+            raise ValueError(f"{symbol}: {base}USDT ka live price nahi mila, INR rate pata nahi. "
+                             "Settings > Order types me 'USDT-INR rate' bharo")
+        return rate
+
+    async def _offsets(self, plan: dict) -> tuple[float, float]:
+        """(trigger offset, limit offset) symbol ki currency me. pct mode = (0, 0): purana % buffer."""
+        if self.execb.get("entry_offset_unit") != "pts":
+            return 0.0, 0.0
+        trig, lim = self.execb.num("stop_trigger_offset"), self.execb.num("stop_limit_offset")
+        if plan["symbol"].endswith("INR") and (trig or lim):
+            rate = await self._inr_rate(plan["symbol"])
+            trig, lim = trig * rate, lim * rate
+            self.m.remember("ExecutionAgent", f"{plan['symbol']} INR pair: points USDT -> INR",
+                            f"rate {rate:.2f} (live BTCINR/BTCUSDT): trigger {trig:.0f}, buffer {lim:.0f} INR", plan["id"])
+        return trig, lim
+
+    async def _entry_limit(self, plan: dict) -> float:
+        _, lim = await self._offsets(plan)
+        if lim:
+            return self._beyond(plan["side"], plan["entry"], lim)
+        return round(limit_price(plan["side"], plan["entry"], self.execb.num("limit_buffer_pct")), 10)
+
+    def _cooldown_left(self, plan: dict) -> float:
+        """Pichhli ENTRY se agli entry tak kam se kam reentry_gap_min (SL se nahi, entry se ginti)."""
+        gap = self._num("reentry_gap_min") * 60
+        if not gap or not plan["trades_done"]:
+            return 0.0
+        trades = self.m.trades_for(plan["id"])
+        last = max((t.get("entry_time") or 0) for t in trades) if trades else 0
+        return max(0.0, last + gap - time.time())
+
     async def _place_resting_entry(self, plan: dict, mode: str):
         """Entry order pehle se exchange par: breakout = stop, pullback = limit."""
         side, entry = plan["side"], plan["entry"]
@@ -422,10 +484,14 @@ class Engine:
             if not breakout:
                 kind, args = "R:LIMIT", dict(kind="LIMIT", price=entry)
             elif mode == "stop_limit":
-                lp = round(limit_price(side, entry, self.execb.num("limit_buffer_pct")), 10)
-                kind, args = "R:STOP_LIMIT", dict(kind="STOP_LIMIT", price=lp, stop_price=entry)
+                trig, lim = await self._offsets(plan)
+                sp = self._beyond(side, entry, trig)
+                lp = self._beyond(side, entry, lim) if lim else round(
+                    limit_price(side, entry, self.execb.num("limit_buffer_pct")), 10)
+                kind, args = "R:STOP_LIMIT", dict(kind="STOP_LIMIT", price=lp, stop_price=sp)
             else:
-                kind, args = "R:STOP_MARKET", dict(kind="STOP_MARKET", stop_price=entry)
+                trig, _ = await self._offsets(plan)
+                kind, args = "R:STOP_MARKET", dict(kind="STOP_MARKET", stop_price=self._beyond(side, entry, trig))
             res = await self._order(plan, "entry", side, plan["quantity"], entry_kind=kind, **args)
         except OrderUnknown:
             raise  # laga ya nahi pata nahi: fallback mat karo, GuardAgent pakka karega
@@ -440,7 +506,8 @@ class Engine:
         self.m.update_plan(plan["id"], entry_order_id=res.order_id, entry_order_kind=kind,
                            entry_order_at=time.time(), entry_order_price=args.get("price") or entry)
         self.m.remember("ExecutionAgent", f"Trade #{plan['trades_done'] + 1} entry exchange par",
-                        f"{kind[2:]} {side} @ {entry}" + (f" (limit {args['price']})" if kind == "R:STOP_LIMIT" else "")
+                        f"{kind[2:]} {side} @ {entry}" + (f" (trigger {args['stop_price']}, limit {args['price']})"
+                                                           if kind == "R:STOP_LIMIT" else f" (trigger {args['stop_price']})")
                         + f" order {res.order_id}: bot band ho tab bhi trigger hoga", plan["id"])
         return None
 

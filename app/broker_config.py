@@ -58,7 +58,13 @@ FIELDS = {
     "telegram_token": ("TELEGRAM_BOT_TOKEN", ""),
     "telegram_chat_id": ("TELEGRAM_CHAT_ID", ""),
     # Order execution preferences (ExecutionBrain)
-    "entry_order_type": ("ENTRY_ORDER_TYPE", "auto"),     # auto | market | limit | stop_market | stop_limit
+    "entry_order_type": ("ENTRY_ORDER_TYPE", "stop_limit"),  # auto | market | limit | stop_market | stop_limit
+    # Entry buffer: pts = USDT points (INR pair par live rate se badalte hain) | pct = purana % buffer
+    "entry_offset_unit": ("ENTRY_OFFSET_UNIT", "pts"),
+    "stop_trigger_offset": ("STOP_TRIGGER_OFFSET", "10"),  # stopPrice = entry +/- itne points
+    "stop_limit_offset": ("STOP_LIMIT_OFFSET", "30"),      # limit price = entry +/- itne points (buffer)
+    "usdt_inr_rate": ("USDT_INR_RATE", "0"),               # INR pair: live rate na mile to ye (0 = live hi)
+    "reentry_gap_min": ("REENTRY_GAP_MIN", "7"),           # ek entry se agli entry me kam se kam itne minute
     "sl_exit_type": ("SL_EXIT_TYPE", "stop_market"),       # stop_market | stop_limit
     "tp_exit_type": ("TP_EXIT_TYPE", "limit"),             # limit | take_profit
     "limit_buffer_pct": ("LIMIT_BUFFER_PCT", "0.1"),       # limit price entry se kitna % aage tak
@@ -123,6 +129,18 @@ class BrokerConfig:
                 raise ValueError(f"{k} number hona chahiye")
             if not lo <= v <= hi:
                 raise ValueError(f"{k} {lo}-{hi} ke beech")
+        if self.values["entry_offset_unit"] not in ("pts", "pct"):
+            raise ValueError("entry_offset_unit pts ya pct")
+        for k, lo, hi in (("stop_trigger_offset", 0, 1e9), ("stop_limit_offset", 0, 1e9), ("usdt_inr_rate", 0, 1000),
+                          ("reentry_gap_min", 0, 240)):
+            try:
+                v = float(self.values[k])
+            except ValueError:
+                raise ValueError(f"{k} number hona chahiye")
+            if not lo <= v <= hi:
+                raise ValueError(f"{k} {lo:g}-{hi:g} ke beech")
+        if float(self.values["stop_limit_offset"]) < float(self.values["stop_trigger_offset"]):
+            raise ValueError("Limit buffer (points) trigger points se kam nahi ho sakta: limit trigger ke aage honi chahiye")
         if self.values["learning_mode"] not in ("on", "off"):
             raise ValueError("learning_mode on ya off")
         if self.values["learn_from"] not in ("live", "all"):

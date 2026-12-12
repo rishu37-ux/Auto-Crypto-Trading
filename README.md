@@ -24,6 +24,9 @@ aur **stoploss hit hone par order repeat** (max 3 trades).
   har plan me alag bhi). Limit na bhare to timeout ke baad market fallback (max slippage ke andar);
   stop-market / stop-limit entry pehle se exchange par. SL stop-market, TP limit ya take-profit. Har order ka
   fill % aur slippage report, aur usi data se sifarish ki kaunsa type behtar.
+- **Stop-limit entry (points buffer):** BUY stopPrice = entry + 10, limit = entry + 30 (SELL ulta; settings me
+  badlo). INR pair par points live BTCINR ÷ BTCUSDT rate se badalte hain. **Entry gap** (default 7 min): pichhli
+  entry se agli entry tak kam se kam itna samay (CooldownBrain).
 - **Safety & ops (production):** PrecisionBrain (qty step / price tick / min qty / min notional),
   GuardAgent (client order id: timeout par double order nahi), Shark rate limit + 429 retry,
   ReconcileBrain (start + har 5 min exchange positions / SL milan), roz database backup, heartbeat

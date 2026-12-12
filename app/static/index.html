@@ -391,12 +391,26 @@
     <div class="card-head"><h2>Order types (ExecutionBrain)</h2></div>
     <label>ENTRY ORDER</label>
     <select id="c_entry_order_type">
-      <option value="auto">Auto (sifarish): trigger par limit, na bhare to market</option>
+      <option value="stop_limit">Stop-limit (sifarish): exchange par trigger + points buffer</option>
+      <option value="auto">Auto: trigger par limit, na bhare to market</option>
       <option value="market">Market: hamesha bharta hai, slippage ho sakti hai</option>
       <option value="limit">Limit: trigger par limit, na bhare to fallback</option>
       <option value="stop_market">Stop-market: entry pehle se exchange par</option>
-      <option value="stop_limit">Stop-limit: exchange par, gap me miss ho sakta hai</option>
     </select>
+    <div class="row3">
+      <div><label>BUFFER KA UNIT</label><select id="c_entry_offset_unit">
+        <option value="pts">Points (USDT)</option><option value="pct">% (purana)</option></select></div>
+      <div><label>TRIGGER +PTS</label><input id="c_stop_trigger_offset" type="number" step="any" min="0"></div>
+      <div><label>LIMIT +PTS</label><input id="c_stop_limit_offset" type="number" step="any" min="0"></div>
+    </div>
+    <div class="hint" id="bufExample">BUY entry 65000: stopPrice 65010, limit 65030. SELL entry 65000: stopPrice 64990,
+      limit 64970. Trigger ke baad price limit tak bhi bhar jayega, isliye fill ke chances zyada.</div>
+    <div class="row2">
+      <div><label>ENTRY GAP (MIN)</label><input id="c_reentry_gap_min" type="number" min="0" max="240"></div>
+      <div><label>USDT-INR (0 = LIVE)</label><input id="c_usdt_inr_rate" type="number" step="any" min="0"></div>
+    </div>
+    <div class="hint">Gap: trade #1 entry 10:00, SL 10:02 → trade #2 entry 10:07 ke baad hi (SL se nahi, entry se ginti).
+      SL 10:10 par laga to agli entry turant. INR pair (BTCINR) par points live BTCINR ÷ BTCUSDT rate se INR me badalte hain.</div>
     <div class="row2">
       <div><label>STOPLOSS EXIT</label><select id="c_sl_exit_type">
         <option value="stop_market">Stop-market (sifarish)</option><option value="stop_limit">Stop-limit</option></select></div>

@@ -30,6 +30,7 @@ NODES = [
     ("PriceFeed", "Price Feed", 2, "infra", "LTP: WebSocket ya REST"),
     ("Engine", "Engine Loop", 2, "core", "24x7 dil ki dhadkan"),
     ("EntryBrain", "Entry Brain", 2, "brain", "Entry trigger hua?"),
+    ("CooldownBrain", "Cooldown Brain", 2, "brain", "Entry se agli entry me min gap"),
     ("ExecutionBrain", "Execution Brain", 3, "brain", "Order type, fallback, slippage"),
     ("OrderAgent", "Order Agent", 3, "agent", "Broker par order"),
     ("ProtectionAgent", "Protection Agent", 3, "agent", "Exchange par SL / TP"),
@@ -74,6 +75,7 @@ EDGES = [
     ("GuardAgent", "Broker", "client id order"), ("ReconcileBrain", "Broker", "positions milan"),
     ("ReconcileBrain", "Notifier", "farq alert"), ("Engine", "Heartbeat", "zinda hoon"),
     ("BackupAgent", "Memory", "daily copy"),
+    ("RepeatBrain", "CooldownBrain", "re-arm"), ("CooldownBrain", "EntryBrain", "gap khatam"),
 ]
 # brain_log me agent ka naam (live activity ke liye)
 LOG_NAME = {"ExecutionBrain": "ExecutionAgent", "Memory": None, "Dashboard": "AuditLog", "PriceFeed": None,
@@ -162,7 +164,8 @@ async def _safety_e2e() -> dict:
     ev = {}
     mem = BrainMemory(":memory:")
     b = PaperBroker({"E2EG": 98.0})
-    eng = Engine(mem, b, 0, _Collect(), settings={"entry_order_type": "market", "guard_wait_sec": "30"})
+    eng = Engine(mem, b, 0, _Collect(), settings={"entry_order_type": "market", "guard_wait_sec": "30",
+                                                  "reentry_gap_min": "7"})
     plan = await eng.create_plan("E2EG", "BUY", 100, 95, 110, 1)
     b.set_price("E2EG", 100)
     b.fail_next = "lost"                     # order laga par jawab kho gaya (timeout)
@@ -171,6 +174,11 @@ async def _safety_e2e() -> dict:
     n = sum(1 for o in b.orders if o["symbol"] == "E2EG")
     st = mem.get_plan(plan["id"])["status"]
     ev["GuardAgent"] = (n == 1 and st == "IN_TRADE", f"timeout ke baad {n} order (1 chahiye), plan {st}")
+    b.set_price("E2EG", 94); await eng.tick()        # trade #1 SL
+    b.set_price("E2EG", 100); await eng.tick()       # turant dobara trigger: par 7 min gap
+    tn = len(mem.trades_for(plan["id"]))
+    ev["CooldownBrain"] = (tn == 1 and eng._cooldown_left(mem.get_plan(plan["id"])) > 0,
+                           f"SL ke turant baad trigger: {tn} trade (1 chahiye), entry-to-entry 7 min gap")
     rec = ReconcileBrain(eng)
     r1 = await rec.run()
     b.orders.append({"id": "X", "symbol": "E2EG", "side": "BUY", "qty": 2, "price": 100})  # bahar ka trade

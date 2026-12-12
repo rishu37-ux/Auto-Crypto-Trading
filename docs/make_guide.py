@@ -313,14 +313,28 @@ story.append(CondPageBreak(110 * mm))
 H2("D13. Order types: kaunsa order kab (ExecutionBrain)")
 P("Settings → <b>Order types</b> me default chuno; har plan me Trade tab ke <b>ENTRY ORDER TYPE</b> se alag bhi.")
 TABLE([["Entry type", "Kaise kaam karta hai", "Kab"],
-       ["Auto (sifarish)", "Trigger par limit (entry + buffer). LIMIT KITNE SEC RUKE me na bhare to market, "
+       ["Stop-limit (sifarish)", "Entry pehle se exchange par. BUY: stopPrice = entry + TRIGGER pts, limit = entry + LIMIT pts "
+                                "(default 10 / 30). SELL ulta. Trigger ke baad price limit tak bhi bhar jata hai",
+        "Shark par limit aksar nahi bharta: points buffer se fill milta hai, slippage limit tak hi"],
+       ["Auto", "Trigger par limit (entry + buffer). LIMIT KITNE SEC RUKE me na bhare to market, "
                            "sirf agar price MAX SLIPPAGE % ke andar ho", "Zyada tar case: sasta bhi, trade bhi nahi chhootta"],
        ["Market", "Trigger par seedha market", "Tez breakout, liquid coin"],
        ["Limit", "Trigger par limit; na bhare to fallback (market ya intezaar)", "Price pakka chahiye"],
        ["Stop-market", "Entry pehle se exchange par: breakout = stop, pullback = limit. Bot band ho tab bhi trigger",
         "VPS / net bharose ka na ho"],
-       ["Stop-limit", "Stop jaisa, trigger ke baad limit. Gap me miss ho to bot fallback", "Slippage bilkul nahi chahiye"]],
+      ],
       [32, 92, 46])
+H2("Points buffer ka example (BTCUSDT)")
+TABLE([["Leg", "Order", "Price"],
+       ["BUY entry 65000 (breakout)", "STOP_LIMIT", "stopPrice 65010, price (limit) 65030"],
+       ["SELL entry 65000 (breakdown)", "STOP_LIMIT", "stopPrice 64990, price (limit) 64970"],
+       ["Stoploss", "STOP_MARKET (reduce-only)", "stopPrice = aapka SL: gap me bhi bharta hai"],
+       ["Target", "LIMIT (reduce-only)", "price = aapka target"]], [52, 50, 68])
+LI("<b>INR pair (BTCINR)</b>: points USDT ke maane jaate hain. Bot live rate = BTCINR ÷ BTCUSDT (jaise 96.65) se INR me "
+   "badalta hai: 10 pts = ~967 INR. Live rate na mile to Settings ka <b>USDT-INR</b> backup rate.",
+   "<b>Entry gap</b> (default 7 min): trade #1 entry 10:00, SL 10:02 → trade #2 ki entry 10:07 ke baad hi. "
+   "Ginti pichhli <b>entry</b> se hoti hai, SL se nahi: SL 10:10 par laga to agli entry turant. Gap ke dauran exchange par "
+   "entry order bhi nahi rakha jata. Volatility thandi hone ka samay milta hai.")
 LI("<b>Stoploss exit</b>: hamesha <b>stop-market</b> rakho. Stop-limit gap me nahi bharta.",
    "<b>Target exit</b>: <b>limit</b> target par pada rehta hai. Price sirf chhu ke laut jaye aur limit na bhare, "
    "to bot backup market se nikal leta hai. Ya <b>take-profit market</b> chuno.",
@@ -332,7 +346,7 @@ BOX("Shark ke order type naam docs (orderType = MARKET / LIMIT / STOP_MARKET / S
 
 story.append(CondPageBreak(90 * mm))
 H2("D14. Agents tab: 3D / 2D network aur health check")
-LI("<b>Agents</b> tab me saare 29 brains / agents aur unke 41 links dikhte hain. <b>3D</b>: drag se ghumao, scroll se zoom, "
+LI("<b>Agents</b> tab me saare 30 brains / agents aur unke 43 links dikhte hain. <b>3D</b>: drag se ghumao, scroll se zoom, "
    "click se detail. <b>2D</b>: Input → Gatekeepers → Trigger → Orders → Trade sambhal → Seekhna ka flow.",
    "Rang: <b>gold</b> = theek, <b>amber</b> = dhyan do, <b>laal (blink)</b> = toota, <b>grey</b> = band / set nahi (jaise Telegram). "
    "Chalte gold dots = data flow jo end-to-end verified hai.",
@@ -429,6 +443,7 @@ for t in ["Kuch din VPS par paper mode me chala ke dekha",
           "Daily max loss set kiya, Telegram alerts ka test message aaya",
           "Exchange par SL/TP order lagte hain: chhoti quantity se Shark app me check kiya",
           "Backtest asli data par chalaya, Valid hours / R:R us hisaab se chune",
+          "Entry: Stop-limit, trigger / limit points aur entry gap (7 min) Settings → Order types me set kiye",
           "Symbol rules (qty step / tick / min) set kiye: Settings → Safety &amp; ops",
           "Heartbeat URL (healthchecks.io) set kiya, test ping 'up' dikha",
           "Futures: Positions path bhara, 'Abhi reconcile' me farq nahi",
